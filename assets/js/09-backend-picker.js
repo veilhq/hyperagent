@@ -1,8 +1,7 @@
 /* === Hyperagent: Backend Picker === */
-/* Topbar dropdown that selects the agent backend (kiro-cli or Claude Code).
+/* Settings-view rows that select the agent backend (kiro-cli or Claude Code).
    The backend is resolved once per app process, so a change is saved via
-   pywebview.api.set_backend and applied by pywebview.api.restart_app.
-   Reuses the model picker's chip and dropdown styling. */
+   pywebview.api.set_backend and applied by pywebview.api.restart_app. */
 (function () {
   "use strict";
 
@@ -36,60 +35,24 @@
     return (opt && opt.name) || id;
   }
 
+  // Draws the Agent row (a segmented choice) and, while a switch is pending, a restart row.
   function render() {
     var list = document.getElementById("backend-picker-list");
-    if (!list || !info) return;
+    if (!list || !info || !window.HaSettings) return;
+    var S = window.HaSettings;
     list.innerHTML = "";
-    info.options.forEach(function (opt) {
-      var row = document.createElement("button");
-      row.type = "button";
-      row.className = "model-picker-item";
-      row.dataset.backendId = opt.id;
-      row.setAttribute("data-testid", "backend-option-" + opt.id);
-      if (opt.id === info.selected) row.classList.add("is-current");
-
-      var body = document.createElement("div");
-      body.className = "model-picker-item-body";
-      var name = document.createElement("span");
-      name.className = "model-picker-item-name";
-      name.textContent = opt.name;
-      body.appendChild(name);
-      if (opt.description) {
-        var desc = document.createElement("span");
-        desc.className = "model-picker-item-desc";
-        desc.textContent = opt.description;
-        body.appendChild(desc);
-      }
-      row.appendChild(body);
-
-      var meta = document.createElement("div");
-      meta.className = "model-picker-item-meta";
-      if (opt.id === info.active) {
-        var badge = document.createElement("span");
-        badge.className = "label-badge model-picker-item-default-badge";
-        badge.textContent = "running";
-        meta.appendChild(badge);
-      }
-      row.appendChild(meta);
-
-      row.addEventListener("click", function () { onPick(opt.id); });
-      list.appendChild(row);
-    });
-
-    if (info.selected !== info.active) {
+    var pending = info.selected !== info.active;
+    var options = info.options.map(function (o) { return [o.id, o.name]; });
+    var desc = "Running " + info.activeName + "." + (pending ? " Restart to switch to " + nameFor(info.selected) + "." : "");
+    list.appendChild(S.row("Agent", desc, S.segmented(options, info.selected, onPick, "backend-option-")));
+    if (pending) {
       var restart = document.createElement("button");
       restart.type = "button";
-      restart.className = "model-picker-item";
+      restart.className = "action-button action-button-primary";
+      restart.textContent = "Restart now";
       restart.setAttribute("data-testid", "restart-backend-button");
-      var rbody = document.createElement("div");
-      rbody.className = "model-picker-item-body";
-      var rname = document.createElement("span");
-      rname.className = "model-picker-item-name";
-      rname.textContent = "Restart now to use " + nameFor(info.selected);
-      rbody.appendChild(rname);
-      restart.appendChild(rbody);
       restart.addEventListener("click", onRestart);
-      list.appendChild(restart);
+      list.appendChild(S.row("Restart", "Closes and reopens the app on " + nameFor(info.selected) + ".", restart));
     }
   }
 
@@ -127,11 +90,15 @@
     picker.toggle();
   };
 
+  // Lets the settings view draw the backend list inline.
+  window._backendPickerRender = render;
+
   function seed() {
     api().get_backend_info().then(function (data) {
       if (!data) return;
       info = data;
       updateLabel();
+      if (window._settingsViewOpen) render();
     }).catch(function () { /* bridge not ready; label stays as placeholder */ });
   }
 

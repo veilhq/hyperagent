@@ -1,8 +1,8 @@
-"""Status sprite: a small always-on-top tile that shows Hyperagent's state as an inkblot.
+"""Status sprite: a small always-on-top tile that shows Hyperagent's state as line-work or glyph tiles.
 
-The window is frameless and on top; the page drags it through get_bounds and
-set_bounds. Its shown/hidden choice and position live under "statusSprite" in
-preferences.json.
+The window is frameless and on top; the page drags it through begin_drag and
+drag_to. Its shown/hidden choice, style, and position live under "statusSprite"
+in preferences.json.
 """
 
 import ctypes
@@ -20,6 +20,7 @@ from helpers import logger, read_prefs, update_prefs
 SPRITE_TITLE = "Hyperagent Status"
 SPRITE_SIZE = 176
 PREFS_KEY = "statusSprite"
+SPRITE_STYLES = ("lines", "tiles")
 RATE_WINDOW_S = 60
 LIVE_S = 20
 ALARM_S = 30
@@ -113,6 +114,11 @@ def sprite_enabled():
     return bool(_sprite_prefs().get("on"))
 
 
+def normalize_style(style):
+    """A known sprite style, or line-work for anything else."""
+    return style if style in SPRITE_STYLES else SPRITE_STYLES[0]
+
+
 class SpriteApi:
     """Bridge for the sprite page: status, theme, and window moves."""
 
@@ -147,6 +153,17 @@ class SpriteApi:
     def get_accent(self):
         """Same palette payload the chat window gets."""
         return self._accent_source()
+
+    def get_style(self):
+        """The saved drawing style: "lines" or "tiles"."""
+        return {"style": normalize_style(_sprite_prefs().get("style"))}
+
+    def set_style(self, style):
+        """Saves the drawing style; unknown values fall back to line-work."""
+        style = normalize_style(style)
+        _save_sprite_prefs(style=style)
+        logger.info("status sprite: style %s", style)
+        return {"style": style}
 
     def get_bounds(self):
         """Window rect in physical pixels."""

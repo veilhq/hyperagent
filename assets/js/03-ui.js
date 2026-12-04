@@ -138,7 +138,11 @@ function _collectImagesForSend() {
   });
 }
 
-function send() {
+// Sends the input. While the agent works it steers into the turn (queuing if the
+// agent cannot steer); opts.queue waits for the turn end, opts.interrupt stops it.
+function send(opts) {
+  var interrupt = !!(opts && opts.interrupt === true);
+  var queueOnly = !!(opts && opts.queue === true);
   var text = input.value.trim();
   var hasImages = pendingAttachments.length > 0;
   // Allow an image-only send; block only when there is neither.
@@ -156,30 +160,15 @@ function send() {
 
   if (!hasImages && tryCommandView(text)) return;
 
-  // If currently prompting, cancel first then send (interrupt)
-  if (state === 'prompting') {
-    var qText = text;
-    var qImages = _collectImagesForSend();
-    var qDataUrls = pendingAttachments.map(function(a) { return a.dataUrl; });
+  // Mid-turn: steer, queue, or interrupt and send.
+  if (state === 'prompting' && window.PromptQueue) {
+    var attachments = pendingAttachments.slice();
     input.value = '';
     input.style.height = 'auto';
     clearAttachments();
-    pywebview.api.cancel('interrupt');
-    // Queue the new prompt - poll until state becomes ready
-    var attempts = 0;
-    var pollReady = setInterval(function() {
-      attempts++;
-      if (state === 'ready') {
-        clearInterval(pollReady);
-        appendUser(qText, qDataUrls);
-        if (!sessionTitle) firstPrompt = qText;
-        window._lastUserPrompt = qText;
-        pywebview.api.send_prompt(qText, qImages);
-      } else if (attempts > 40) {
-        // Safety: give up after ~2s
-        clearInterval(pollReady);
-      }
-    }, 50);
+    if (interrupt) window.PromptQueue.interruptAndSend(text, attachments);
+    else if (queueOnly) window.PromptQueue.enqueue(text, attachments);
+    else window.PromptQueue.steer(text, attachments);
     return;
   }
   if (state !== 'ready') return;
@@ -196,6 +185,7 @@ function send() {
 }
 
 function cancel() {
+  if (window.PromptQueue) window.PromptQueue.hold();
   pywebview.api.cancel();
 }
 
@@ -207,7 +197,7 @@ function newSession() {
 // Keyboard shortcuts
 input.addEventListener('keydown', function(e) {
   if (commandMenuKey(e)) return;
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send({ interrupt: e.ctrlKey || e.metaKey, queue: e.altKey }); }
 });
 // True when the element takes typed text, so single-key shortcuts must not fire.
 function isTypingTarget(el) {
@@ -298,13 +288,16 @@ function toggleShortcuts() {
       + sc('/', 'Focus input')
       + sc('?', 'Toggle shortcuts')
       + sc('Ctrl+\\', 'Toggle sidebar')
+      + sc('Ctrl+,', 'Settings')
       + sc('Ctrl+N', 'New tab')
       + sc('Ctrl+T', 'New tab')
       + sc('Ctrl+W', 'Close tab')
       + sc('Ctrl+F', 'Search messages')
       + sc('!','Toggle ultracode')
       + sc('Esc', 'Cancel / close')
-      + sc('Enter', 'Send message')
+      + sc('Enter', 'Send message (steers the turn while working)')
+      + sc('Alt+Enter', 'Queue for after the turn')
+      + sc('Ctrl+Enter', 'Interrupt and send now')
       + sc('Shift+Enter', 'New line')
       + sc('F', 'Toggle fullscreen')
       + '</div></div>';
@@ -409,7 +402,10 @@ showSteering();
 
 // Wire buttons
 sendBtn.addEventListener('click', send);
-cancelBtn.addEventListener('click', cancel);
+cancelBtn.addEventListener('click', function () {
+  if (window.StopRestart && window.StopRestart.handleClick()) return;
+  cancel();
+});
 
 // Expose globals needed by inline onclick handlers and pywebview bridge
 window.send = send;
@@ -432,10 +428,10 @@ function launchHypereye() {
 }
 window.launchHypereye = launchHypereye;
 
-// --- Status sprite toggle ---
+// --- Status sprite switch (settings view, App tab) ---
 function syncStatusSpriteButton(result) {
-  var btn = document.getElementById('status-sprite-btn');
-  if (btn && result) btn.setAttribute('aria-pressed', result.on ? 'true' : 'false');
+  var control = document.getElementById('status-sprite-switch');
+  if (control && result) control.setAttribute('aria-checked', result.on ? 'true' : 'false');
 }
 function toggleStatusSprite() {
   var bridge = window.pywebview && window.pywebview.api;
@@ -443,8 +439,8 @@ function toggleStatusSprite() {
     if (window.HvToast) HvToast.show({ variant: 'warn', message: 'The status sprite requires the desktop app' });
     return;
   }
-  var btn = document.getElementById('status-sprite-btn');
-  var on = !(btn && btn.getAttribute('aria-pressed') === 'true');
+  var control = document.getElementById('status-sprite-switch');
+  var on = !(control && control.getAttribute('aria-checked') === 'true');
   bridge.set_status_sprite(on).then(syncStatusSpriteButton);
 }
 window.toggleStatusSprite = toggleStatusSprite;

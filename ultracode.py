@@ -132,6 +132,7 @@ def card_state(task, output, live=None):
     result = (output or {}).get("result")
     return {
         "id": task.get("id"),
+        "runId": live.get("runId") if live else None,
         "name": task.get("name"),
         "description": task.get("description") or task.get("summary"),
         "state": task.get("state") or "running",

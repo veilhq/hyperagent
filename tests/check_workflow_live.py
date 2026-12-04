@@ -85,7 +85,67 @@ def main():
     assert one["prompt"] == "Do the thing" and "all good" in one["result"] and one["cacheHit"] == 0.0
     assert live["script"] == "//" and live["scriptName"] == "my-flow-wf_abc.js"
     assert two["state"] == "running" and two["turns"] == 0 and two["lastTool"] is None
+    assert live["runId"] == "wf_abc" and "task" not in one
+    check_steps(one, two)
+    check_titles(one)
+    check_history(root, run)
     print("ok")
+
+
+def check_steps(one, two):
+    """Tool steps carry index, timing, and outcome; narration sits where it fell; the trail keeps the newest 40."""
+    bash, read, narr, last = one["steps"]
+    assert (bash["n"], bash["tool"], bash["summary"], bash["done"], bash["ms"]) == (1, "Bash", "ls -la", True, 2000), bash
+    assert read["blocked"] and not read["error"] and read["done"], read
+    assert narr == {"narration": "Checking the files."}
+    assert (last["n"], last["done"], last["ms"]) == (3, False, None) and one["stepsTotal"] == 3
+    assert two["steps"] == [] and two["stepsTotal"] == 0
+    trail = []
+    for i in range(1, 51):
+        trail.append({"n": i, "tool": "Read"})
+        if i % 10 == 0:
+            trail.append({"narration": "note %d" % i})
+    kept = workflow_live._latest_steps(trail)
+    assert len([s for s in kept if "tool" in s]) == workflow_live.STEP_CAP and kept[0]["n"] == 11
+    assert {"narration": "note 50"} in kept and {"narration": "note 10"} not in kept
+
+
+def check_titles(one):
+    """Labels read as titles, and siblings whose task titles collide fall back to their labels."""
+    assert workflow_live.label_title("review:backend") == "Review backend"
+    assert workflow_live.label_title("fix_the-bug") == "Fix the bug"
+    assert workflow_live.label_title(None) == "Agent"
+    assert workflow_live.title_for("", "review:x") == "Review x"
+    same = "Review the module for bugs. Report findings."
+    agents = [{"label": "review:backend"}, {"label": "review:frontend"}]
+    assert workflow_live.titles_for(agents, [same, same]) == ["Review backend", "Review frontend"]
+    assert isinstance(one["title"], str) and one["titleIsLabel"] == (one["title"] == workflow_live.label_title("one"))
+
+
+def check_history(root, run):
+    """Run listing, the run path guard, the project directory lookup, and the transcript cache bound."""
+    runs = workflow_live.list_runs(root / "proj")
+    assert len(runs) == 1, runs
+    assert runs[0]["runId"] == "wf_abc" and runs[0]["sessionId"] == "sess" and runs[0]["name"] == "my-flow"
+    assert (runs[0]["agents"], runs[0]["done"]) == (2, 1) and runs[0]["runDir"] == str(run)
+    assert workflow_live.run_name(run) == "my-flow"
+    assert workflow_live.resolve_run(str(run), root) == run.resolve()
+    assert workflow_live.resolve_run(str(run.parents[2]), root) is None
+    assert workflow_live.resolve_run(str(run / ".." / ".." / ".." / ".." / ".."), root) is None
+    assert workflow_live.resolve_run(str(pathlib.Path(tempfile.gettempdir()) / "wf_x"), root) is None
+    assert workflow_live.resolve_run(None, root) is None
+    assert workflow_live.project_dir_for("C:/x/y", "sess", root) == root / "proj"
+    assert workflow_live.project_dir_for("C:/x/y", "missing", root) == root / "C--x-y"
+    saved = workflow_live.CACHE_MAX
+    workflow_live.CACHE_MAX = 3
+    try:
+        for i in range(6):
+            extra = root / ("cache-%d.jsonl" % i)
+            write_lines(extra, [{"i": i}])
+            assert workflow_live._lines(extra) == [{"i": i}]
+        assert len(workflow_live._cache) <= 3 and str(root / "cache-5.jsonl") in workflow_live._cache
+    finally:
+        workflow_live.CACHE_MAX = saved
 
 
 main()

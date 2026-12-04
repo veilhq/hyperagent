@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from generated_html import SPRITE_HTML  # noqa: E402
-from sprite_window import reduce_status  # noqa: E402
+from sprite_window import normalize_style, reduce_status  # noqa: E402
 
 EDGE = next((p for p in (
     os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
@@ -45,6 +45,9 @@ def check_reduce():
     expect("a crashed tab is not waiting", reduce_status(["crashed"], [None], [], now, waiting=[True])["waiting"], False)
     expect("success age from newest clean finish", reduce_status(["ready", "ready"], [None, None], [], now, success_times=[now - 4, now - 2])["success_age"], 2.0)
     expect("success fades after a few seconds", reduce_status(["ready"], [None], [], now, success_times=[now - 30])["success_age"], None)
+    expect("tiles is a sprite style", normalize_style("tiles"), "tiles")
+    expect("unknown sprite style falls back to lines", normalize_style("blobs"), "lines")
+    expect("missing sprite style falls back to lines", normalize_style(None), "lines")
 
 
 def check_stamps():
@@ -83,6 +86,7 @@ window.pywebview = { api: {
   get_status: function () { return Promise.resolve(window.__status); },
   get_accent: function () { return Promise.resolve({ accent: '#ff00ff', lightMode: false,
     semantics: { success: '#00ff00', warning: '#ffff00', error: '#ff0000' } }); },
+  get_style: function () { return Promise.resolve({ style: '__STYLE__' }); },
   get_bounds: function () { return Promise.resolve({ x: 0, y: 0, w: 176, h: 176 }); },
   begin_drag: function () { return Promise.resolve(); },
   drag_to: function () { return Promise.resolve(true); },
@@ -158,11 +162,12 @@ SCRIPT = """
 """
 
 
-def check_page():
+def check_page(style):
     if not EDGE:
         print("skip page checks: Microsoft Edge not found")
         return
-    html = SPRITE_HTML.replace("<head>", "<head>" + STUB, 1).replace("</body>", SCRIPT + "</body>", 1)
+    print(f"page, {style} style:")
+    html = SPRITE_HTML.replace("<head>", "<head>" + STUB.replace("__STYLE__", style), 1).replace("</body>", SCRIPT + "</body>", 1)
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "status-sprite.html"
         page.write_text(html, encoding="utf-8")
@@ -194,7 +199,8 @@ def check_page():
 def main():
     check_reduce()
     check_stamps()
-    check_page()
+    check_page("lines")
+    check_page("tiles")
     if FAILURES:
         print("FAIL:", ", ".join(FAILURES))
         sys.exit(1)

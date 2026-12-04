@@ -16,15 +16,15 @@
     Object.keys(activeSkills).forEach(function (key) {
       var skill = activeSkills[key];
       var row = document.createElement("div");
-      row.className = "skills-picker-item";
+      row.className = "settings-item";
       row.setAttribute("data-testid", "skill-item-" + skill.name);
       var name = document.createElement("span");
-      name.className = "model-picker-item-name";
+      name.className = "settings-row-name";
       name.textContent = skill.name;
       row.appendChild(name);
       if (skill.desc) {
         var desc = document.createElement("span");
-        desc.className = "model-picker-item-desc";
+        desc.className = "settings-row-desc";
         desc.textContent = skill.desc;
         row.appendChild(desc);
       }
@@ -45,6 +45,9 @@
     picker.toggle();
   };
 
+  // Lets the settings view draw the skills list inline.
+  window._skillsPickerRender = render;
+
   window._syncSkillsToActiveTab = function (pulse) {
     var count = Object.keys(activeSkills).length;
     var host = document.getElementById("skills-picker");
@@ -52,7 +55,7 @@
     var label = document.getElementById("skills-picker-label");
     if (label) label.textContent = count + (count === 1 ? " skill" : " skills");
     if (count === 0 && picker.isOpen()) picker.close();
-    if (picker.isOpen()) render();
+    if (picker.isOpen() || window._settingsViewOpen) render();
     var btn = document.getElementById("skills-picker-btn");
     if (pulse && btn) {
       btn.classList.remove("skills-picker-pulse");

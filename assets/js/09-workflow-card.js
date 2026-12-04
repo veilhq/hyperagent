@@ -29,6 +29,7 @@ function workflowCardShell(data) {
   card.setAttribute('data-testid', 'workflow-card');
   var header = workflowEl('div', 'panel-header workflow-card-header');
   header.appendChild(workflowEl('span', 'workflow-card-name', ''));
+  header.appendChild(workflowEl('span', 'workflow-card-counts', ''));
   header.appendChild(workflowEl('span', 'workflow-card-state', ''));
   var expand = workflowEl('button', 'workflow-card-close', '↗');
   expand.type = 'button';
@@ -47,22 +48,97 @@ function workflowCardShell(data) {
     if (workflowDetailId === data.id) closeWorkflowDetail();
     card.remove();
     delete workflowCards[data.id];
+    if (window.SidebarNav) window.SidebarNav.refreshCount();
   });
   header.appendChild(close);
   header.addEventListener('click', function() { card.classList.toggle('collapsed'); });
   card.appendChild(header);
   card.appendChild(workflowEl('div', 'workflow-card-body'));
-  document.getElementById('sidebar-workflows').appendChild(card);
+  var host = document.getElementById('sidebar-workflows');
+  host.insertBefore(card, host.querySelector('.workflow-runs-link'));
   return card;
+}
+
+// Count of past runs on disk that are not a card in this window.
+function workflowPastRunCount() {
+  var live = {};
+  Object.keys(workflowCards).forEach(function(id) {
+    var data = workflowCards[id].data;
+    if (data && data.runId) live[data.runId] = true;
+  });
+  return workflowRunList.filter(function(run) { return !live[run.runId]; }).length;
+}
+
+// The "Past runs NN" link, kept last in the workflows area and absent when there are none.
+function renderWorkflowRunsLink() {
+  var host = document.getElementById('sidebar-workflows');
+  if (!host) return;
+  var link = host.querySelector('.workflow-runs-link');
+  var count = workflowPastRunCount();
+  if (!count) {
+    if (link) link.remove();
+    return;
+  }
+  if (!link) {
+    link = workflowEl('button', 'workflow-runs-link');
+    link.type = 'button';
+    link.setAttribute('data-testid', 'workflow-runs-link');
+    link.appendChild(workflowIcon('history'));
+    link.appendChild(workflowEl('span', 'workflow-runs-link-text', ''));
+    link.addEventListener('click', openWorkflowHistory);
+  }
+  link.querySelector('.workflow-runs-link-text').textContent = 'Past runs ' + workflowPad(count);
+  host.appendChild(link);
+}
+
+// Agent tallies for a run: total, done, still running, and agents that hit a permission block.
+function workflowAgentCounts(data) {
+  var agents = data.agents || [];
+  var done = agents.filter(function(a) { return a.state === 'done'; }).length;
+  var count = typeof data.agentCount === 'number' ? data.agentCount : agents.length;
+  return {
+    count: count,
+    done: done,
+    running: workflowIsActive(data.state) ? Math.max(count - done, 0) : 0,
+    blocked: agents.filter(function(a) { return a.blocked > 0; }).length
+  };
+}
+
+// Header chip with a Lucide glyph and a number; hidden by the caller at zero.
+function workflowCountChip(tone, icon, n, label) {
+  var chip = workflowEl('span', 'status-chip status-chip-outlined-muted workflow-card-count');
+  chip.setAttribute('data-tone', tone);
+  chip.setAttribute('data-testid', 'workflow-card-count-' + tone);
+  chip.setAttribute('data-tooltip', label);
+  chip.setAttribute('aria-label', label);
+  chip.appendChild(workflowIcon(icon));
+  chip.appendChild(workflowEl('span', null, String(n)));
+  return chip;
+}
+
+// Running and blocked counts in the header, so a collapsed card still reports them.
+// The running chip stands in for the "running" state word, leaving the name more room.
+function renderWorkflowCounts(card, data) {
+  var host = card.querySelector('.workflow-card-counts');
+  var tally = workflowAgentCounts(data);
+  card.querySelector('.workflow-card-state').hidden = !!tally.running && data.state === 'running' && !data.stopping;
+  host.textContent = '';
+  if (tally.running) {
+    host.appendChild(workflowCountChip('running', 'loader', tally.running,
+      tally.running + (tally.running === 1 ? ' agent' : ' agents') + ' running'));
+  }
+  if (tally.blocked) {
+    host.appendChild(workflowCountChip('blocked', 'ban', tally.blocked,
+      tally.blocked + (tally.blocked === 1 ? ' agent' : ' agents') + ' hit a permission block'));
+  }
 }
 
 function workflowFacts(data) {
   var limits = data.limits || {};
   var facts = workflowEl('div', 'workflow-card-facts');
   var agents = data.agents || [];
-  var done = agents.filter(function(a) { return a.state === 'done'; }).length;
-  var count = typeof data.agentCount === 'number' ? data.agentCount : agents.length;
-  var running = workflowIsActive(data.state) ? Math.max(count - done, 0) : 0;
+  var tally = workflowAgentCounts(data);
+  var done = tally.done, count = tally.count, running = tally.running;
   var parts = [];
   if (running) parts.push(running + ' running');
   if (count || agents.length) parts.push(done + '/' + count + ' done' + (limits.agentCap ? ' (cap ' + limits.agentCap + ')' : ''));
@@ -72,10 +148,10 @@ function workflowFacts(data) {
   return facts;
 }
 
-// The 3x3 dot-matrix state glyph; the parent row's data-state (running / done / idle) picks the lit pattern.
+// The glyph-tile state glyph; the parent row's data-state (running / done / idle) picks the mark.
 function workflowStateGlyph() {
-  var glyph = workflowEl('span', 'sidebar-tab-dither');
-  for (var i = 0; i < 9; i++) glyph.appendChild(document.createElement('span'));
+  var glyph = workflowEl('span', 'glyph-tile');
+  glyph.setAttribute('aria-hidden', 'true');
   return glyph;
 }
 
@@ -92,7 +168,9 @@ function workflowRows(data) {
     var row = workflowEl('div', 'workflow-card-agent');
     row.setAttribute('data-state', agent.state === 'done' ? 'done' : (active ? 'running' : 'idle'));
     row.appendChild(workflowStateGlyph());
-    row.appendChild(workflowEl('span', 'workflow-card-agent-label', agent.label || 'agent'));
+    var title = workflowEl('span', 'workflow-card-agent-label', agent.title || agent.label || 'agent');
+    if (agent.label && agent.title && !agent.titleIsLabel) title.title = agent.label;
+    row.appendChild(title);
     row.appendChild(workflowEl('span', 'workflow-card-agent-tokens', workflowTokens(agent.tokens)));
     list.appendChild(row);
   });
@@ -121,6 +199,7 @@ function renderWorkflowCard(card, data) {
   card.setAttribute('data-state', data.stopping && active ? 'stopping' : data.state);
   card.querySelector('.workflow-card-name').textContent = data.name || 'workflow';
   card.querySelector('.workflow-card-state').textContent = data.stopping && active ? 'stopping' : data.state;
+  renderWorkflowCounts(card, data);
   var body = card.querySelector('.workflow-card-body');
   body.textContent = '';
   if (data.description) body.appendChild(workflowEl('div', 'workflow-card-desc', data.description));
@@ -147,7 +226,14 @@ window._syncWorkflowCards = function() {
     entry.el.hidden = !!entry.tabId && entry.tabId !== activeTabId;
     if (entry.el.hidden && workflowDetailId === id) closeWorkflowDetail();
   });
+  if (window.SidebarNav) window.SidebarNav.refreshCount();
+  if (window.sidebarAgents) window.sidebarAgents.redraw();
 };
+
+// Workflow cards shown for the active tab; the Workflows view count.
+function visibleWorkflowCardCount() {
+  return Object.keys(workflowCards).filter(function(id) { return !workflowCards[id].el.hidden; }).length;
+}
 
 // Toast for a launch, naming the tab when it is not the one in view.
 function announceWorkflowLaunch(data) {
@@ -166,15 +252,20 @@ function announceWorkflowLaunch(data) {
 window.__acpWorkflowTask = function(data) {
   if (!data || !data.id) return;
   var entry = workflowCards[data.id];
+  var wasActive = entry && entry.data ? workflowIsActive(entry.data.state) : false;
   if (!entry) {
     entry = workflowCards[data.id] = { el: workflowCardShell(data), tabId: data._tabId || null };
     if (workflowIsActive(data.state)) {
       announceWorkflowLaunch(data);
       if (typeof sidebar !== 'undefined' && !sidebar.classList.contains('open')) toggleSidebar();
+      var ownTab = !data._tabId || typeof activeTabId === 'undefined' || data._tabId === activeTabId;
+      if (ownTab && window.SidebarNav) window.SidebarNav.show('workflows');
     }
   }
   entry.data = data;
   renderWorkflowCard(entry.el, data);
   refreshWorkflowDetail(data.id, data);
   window._syncWorkflowCards();
+  if (wasActive && !workflowIsActive(data.state)) loadWorkflowRuns();
+  else renderWorkflowRunsLink();
 };

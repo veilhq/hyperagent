@@ -99,7 +99,7 @@ function flushStream() {
 // --- Thought stream ---
 // agent_thought_chunk arrives per-word from reasoning-enabled models.
 // Rendered into a collapsed-by-default panel under the Agent nameplate,
-// with a live char count and a CSS-masked Bayer dither indicator that
+// with a live char count and a glyph-tile indicator that
 // animates only while chunks are actively arriving. Distinct from the
 // visible message stream: no word-fade, no markdown parsing.
 var currentThoughtEl = null;      // .msg-thought container for current turn
@@ -107,7 +107,7 @@ var currentThoughtBodyEl = null;  // <pre> holding the accumulated text
 var currentThoughtCountEl = null; // live char/token count on the bar
 var thoughtCharCount = 0;
 var thoughtIdleTimer = null;
-var thoughtIdleMs = 500;          // idle ms before the dither settles
+var thoughtIdleMs = 500;          // idle ms before the glyph settles
 var thoughtIdSeq = 0;
 
 function ensureThoughtEl() {
@@ -128,14 +128,10 @@ function ensureThoughtEl() {
   bar.setAttribute('aria-expanded', 'false');
   bar.setAttribute('aria-controls', id);
 
-  var dither = document.createElement('span');
-  dither.className = 'msg-thought-dither';
-  dither.setAttribute('aria-hidden', 'true');
-  // 9 grid cells: 8 perimeter cells + 1 center. CSS assigns animation-delay
-  // per :nth-child to trace a clockwise perimeter chase; center stays empty.
-  for (var i = 0; i < 9; i++) {
-    dither.appendChild(document.createElement('span'));
-  }
+  // Glyph-tile indicator; cycles while chunks arrive (data-active on the thought).
+  var glyph = document.createElement('span');
+  glyph.className = 'glyph-tile msg-thought-glyph';
+  glyph.setAttribute('aria-hidden', 'true');
 
   var marker = document.createElement('span');
   marker.className = 'msg-thought-marker';
@@ -145,7 +141,7 @@ function ensureThoughtEl() {
   count.className = 'msg-thought-count';
   count.textContent = '0';
 
-  bar.appendChild(dither);
+  bar.appendChild(glyph);
   bar.appendChild(marker);
   bar.appendChild(count);
 

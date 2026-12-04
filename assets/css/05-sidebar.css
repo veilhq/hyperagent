@@ -2,7 +2,7 @@
 /* Ecosystem-aligned (WI-113): uses list-row, status-chip, content-section-quiet primitives. */
 
 .main-layout {
-  --sidebar-w: 280px;
+  --sidebar-w: 340px;
   flex: 1;
   display: flex;
   overflow: hidden;
@@ -19,14 +19,13 @@
   border-right: var(--border-hair) solid var(--border);
   background: var(--bg-surface);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   transition: width var(--motion-base) var(--ease);
 }
 .sidebar.open { width: var(--sidebar-w); }
 
 /* ---- Section layout ----
-   Two sections: tabs (fixed top) and session history (scrollable bottom).
-   Each uses content-section-quiet rail styling. */
+   The Sessions view: open tabs on top, saved sessions grouped below. */
 .sidebar-section {
   display: flex;
   flex-direction: column;
@@ -35,13 +34,6 @@
 .sidebar-tabs-section {
   flex-shrink: 0;
   margin: var(--space-3) 0 0 0;
-}
-
-.sidebar-sessions-section {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-  margin: var(--space-3) 0 var(--space-3) 0;
 }
 
 /* Section headers - compact uppercase label */
@@ -78,7 +70,7 @@
 .session-refresh-btn.spinning svg { animation: spin var(--period-spin) linear; } /* off-scale: spinner cadence */
 
 /* ---- Tab cards ----
-   Session tabs compose the shared rounded-rect .nav-tab, with a dither grid and
+   Session tabs compose the shared rounded-rect .nav-tab, with a glyph tile and
    title. Extra right padding leaves the close button room past the title. */
 .sidebar-tab-list {
   display: flex;
@@ -103,7 +95,7 @@
 
 .sidebar-tab-item.active .sidebar-tab-edited-mark { color: inherit; }
 
-/* State classes - used by dither grid patterns only (no rail) */
+/* State classes - drive the tab glyph tile below (no rail) */
 .sidebar-tab-item.crashed {
   animation: tab-rail-shake var(--motion-slow) ease-out;
 }
@@ -115,96 +107,49 @@
   100% { transform: translateX(0); }
 }
 
-/* ---- Tab state dither - 3x3 grid chase indicator ----
-   Inline element in the tab row grid; also the workflow agent-row state glyph (running chase, done +).
-   Same perimeter-chase pattern as the thought stream dither. */
-.sidebar-tab-dither {
-  --cell: 3px;
-  --gap: 1px;
-  display: grid;
-  grid-template-columns: repeat(3, var(--cell));
-  grid-template-rows: repeat(3, var(--cell));
-  gap: var(--gap);
-  width: calc(3 * var(--cell) + 2 * var(--gap));
-  height: calc(3 * var(--cell) + 2 * var(--gap));
-  flex-shrink: 0;
+/* ---- Tab state glyph ----
+   Composes the HyperKit .glyph-tile; also the workflow agent-row state glyph.
+   Each row state maps onto a glyph-state preset (idle hatch, unread sweep,
+   running cycle, done plus, needs-you steady hatch, failed X). Later presets win;
+   errored is declared last so it wins a turn-end race. */
+.sidebar-tab-item,
+:is(.workflow-card-agent, .workflow-detail-agent)[data-state="idle"] {
+  --glyph-tile-tone: var(--live);
+  --glyph-tile-mark: var(--glyph-mark-hatch-1);
+  --glyph-tile-ink: 0.3;
+  --glyph-tile-cycle: none;
 }
-.sidebar-tab-dither > span {
-  background: var(--live);
-  opacity: 0.1;
+.sidebar-tab-item.unread {
+  --glyph-tile-tone: var(--interactive);
+  --glyph-tile-mark: var(--glyph-mark-sweep-1);
+  --glyph-tile-ink: 0.9;
+  --glyph-tile-cycle: none;
 }
-/* Center cell: never lit in idle/prompting */
-.sidebar-tab-dither > span:nth-child(5) {
-  opacity: 0;
+:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) {
+  --glyph-tile-tone: var(--live);
+  --glyph-tile-mark: var(--glyph-mark-hatch-2);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: glyph-tile-cycle;
 }
-
-/* Prompting: run chase */
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span {
-  animation: tab-dither-pulse var(--period-blink) linear infinite; /* off-scale: 1s perimeter chase cycle, delays are 1/8 divisions */
+:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) {
+  --glyph-tile-tone: var(--success);
+  --glyph-tile-mark: var(--glyph-mark-plus);
+  --glyph-tile-ink: 0.9;
+  --glyph-tile-cycle: none;
 }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(1) { animation-delay: 0s; }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(2) { animation-delay: calc(var(--period-blink) * 1 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(3) { animation-delay: calc(var(--period-blink) * 2 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(6) { animation-delay: calc(var(--period-blink) * 3 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(9) { animation-delay: calc(var(--period-blink) * 4 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(8) { animation-delay: calc(var(--period-blink) * 5 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(7) { animation-delay: calc(var(--period-blink) * 6 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(4) { animation-delay: calc(var(--period-blink) * 7 / 8); }
-:is(.sidebar-tab-item.prompting, .workflow-card-agent[data-state="running"], .workflow-detail-agent[data-state="running"]) .sidebar-tab-dither > span:nth-child(5) { animation: none; }
-
-@keyframes tab-dither-pulse {
-  0%, 100% { opacity: 0.2; }
-  10%      { opacity: 1; }
-  25%      { opacity: 0.2; }
+/* An open agent question outranks running and done: the tab is waiting on the Operator. */
+.sidebar-tab-item.needs-input {
+  --glyph-tile-tone: var(--warning);
+  --glyph-tile-mark: var(--glyph-mark-hatch-3);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: none;
 }
-
-/* Done: + pattern (edges + center lit, corners dark) */
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span {
-  --dither-tone: var(--warm);
-  background: var(--dither-tone);
-  opacity: 0;
-  animation: none;
-}
-/* Edges: 2, 4, 6, 8 + center: 5 */
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span:nth-child(2),
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span:nth-child(4),
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span:nth-child(5),
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span:nth-child(6),
-:is(.sidebar-tab-item.done, .workflow-card-agent[data-state="done"], .workflow-detail-agent[data-state="done"]) .sidebar-tab-dither > span:nth-child(8) {
-  opacity: 0.9;
-}
-
-/* Crashed: X pattern (corners + center lit, edges dark) */
-.sidebar-tab-item.crashed .sidebar-tab-dither > span {
-  --dither-tone: var(--comp);
-  background: var(--dither-tone);
-  opacity: 0;
-  animation: none;
-}
-/* Corners: 1, 3, 7, 9 + center: 5 */
-.sidebar-tab-item.crashed .sidebar-tab-dither > span:nth-child(1),
-.sidebar-tab-item.crashed .sidebar-tab-dither > span:nth-child(3),
-.sidebar-tab-item.crashed .sidebar-tab-dither > span:nth-child(5),
-.sidebar-tab-item.crashed .sidebar-tab-dither > span:nth-child(7),
-.sidebar-tab-item.crashed .sidebar-tab-dither > span:nth-child(9) {
-  opacity: 0.9;
-}
-
-/* Errored: prompt-level failure (subprocess still alive). Same X pattern as
-   crashed - both are failures, the distinction is connection vs. run. Declared
-   after .done so it wins if a turn-end race leaves both classes applied. */
-.sidebar-tab-item.errored .sidebar-tab-dither > span {
-  --dither-tone: var(--comp);
-  background: var(--dither-tone);
-  opacity: 0;
-  animation: none;
-}
-.sidebar-tab-item.errored .sidebar-tab-dither > span:nth-child(1),
-.sidebar-tab-item.errored .sidebar-tab-dither > span:nth-child(3),
-.sidebar-tab-item.errored .sidebar-tab-dither > span:nth-child(5),
-.sidebar-tab-item.errored .sidebar-tab-dither > span:nth-child(7),
-.sidebar-tab-item.errored .sidebar-tab-dither > span:nth-child(9) {
-  opacity: 0.9;
+.sidebar-tab-item.crashed,
+.sidebar-tab-item.errored {
+  --glyph-tile-tone: var(--error);
+  --glyph-tile-mark: var(--glyph-mark-x);
+  --glyph-tile-ink: 0.9;
+  --glyph-tile-cycle: none;
 }
 .sidebar-tab-item.errored {
   animation: tab-rail-shake var(--motion-slow) ease-out;
@@ -279,6 +224,7 @@
   display: none;
 }
 .sidebar-toggle-badge.visible { display: block; }
+.sidebar-toggle-badge.needs-input { background: var(--warning); }
 
 /* a11y: hide indicators */
 .a11y-hide-indicators .sidebar-tab-item { animation: none !important; }
@@ -342,6 +288,14 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Pin glyph - leads the meta strip of a pinned session */
+.session-item-pin {
+  flex-shrink: 0;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
 }
 
 /* Activity/count chip */

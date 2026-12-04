@@ -94,14 +94,6 @@
 }
 .status-title.has-title { display: inline-flex; }
 
-/* ---- session permission mode - outlined muted, hidden until populated ---- */
-.status-mode {
-  color: var(--text-muted);
-  background: transparent;
-  border-color: var(--border);
-}
-.status-mode:empty { display: none; }
-
 /* ---- session metric counters (turns/credits/tokens) - outlined muted ---- */
 .status-center-item {
   color: var(--text-muted);

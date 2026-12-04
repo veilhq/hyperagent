@@ -1,7 +1,6 @@
 /* === Hyperagent: Effort Picker === */
-/* Chip-row dropdown beside the model picker that sets the session's effort
-   level via pywebview.api.set_effort. Reuses the model picker's chip and
-   dropdown styling.
+/* Settings-view rows that set the session's effort level via
+   pywebview.api.set_effort, plus the ultracode switch and its limits.
 
    Backend contract:
    - Python pushes __acpEffort({current, options, _tabId}) after session
@@ -13,7 +12,7 @@
 
   var latest = { current: null, options: [], ultracode: { supported: false, on: false, mode: "once", budget: 150000, agentCap: 5, threshold: 70 } };
 
-  // Values each ultracode limit row cycles through on click.
+  // Choices offered for each ultracode limit.
   var LIMIT_PRESETS = {
     budget: [50000, 100000, 150000, 300000, 500000],
     agentCap: [2, 3, 5, 10, 20],
@@ -51,79 +50,47 @@
     applyWindowState();
   }
 
+  // Draws the Level row and, where the backend supports it, the ultracode switch and limit rows.
   function render() {
     var list = document.getElementById("effort-picker-list");
-    if (!list) return;
+    if (!list || !window.HaSettings) return;
+    var S = window.HaSettings;
     list.innerHTML = "";
-    latest.options.forEach(function (opt) {
-      var row = document.createElement("button");
-      row.type = "button";
-      row.className = "model-picker-item";
-      row.setAttribute("data-testid", "effort-option-" + opt.value);
-      if (opt.value === latest.current) row.classList.add("is-current");
-      var body = document.createElement("div");
-      body.className = "model-picker-item-body";
-      var name = document.createElement("span");
-      name.className = "model-picker-item-name";
-      name.textContent = opt.name;
-      body.appendChild(name);
-      row.appendChild(body);
-      row.addEventListener("click", function () { onPick(opt.value); });
-      list.appendChild(row);
-    });
-    if (latest.ultracode.supported) {
-      list.appendChild(ultracodeRow());
-      limitRows().forEach(function (row) { list.appendChild(row); });
+    if (latest.options.length) {
+      var levels = latest.options.map(function (o) { return [o.value, o.name]; });
+      list.appendChild(S.row("Level", "How much the model thinks before it answers.",
+        S.segmented(levels, latest.current, onPick, "effort-option-")));
     }
+    if (!latest.ultracode.supported) return;
+    var uc = latest.ultracode;
+    list.appendChild(S.row("Ultracode", "Multi-agent orchestration, sent with each prompt in this tab.",
+      S.switchControl(uc.on, onToggleUltracode, "effort-option-ultracode")));
+    list.appendChild(S.row("Arming", "One prompt disarms after it sends.",
+      S.segmented([["once", "One prompt"], ["stay", "Stays armed"]], uc.mode,
+        function (v) { setLimit({ mode: v }); }, "effort-ultracode-mode-")));
+    list.appendChild(S.row("Budget", "Token target sent with the prompt.",
+      presetControl("budget", uc.budget, formatTokens, "effort-ultracode-budget-")));
+    list.appendChild(S.row("Agent cap", "Most agents a workflow may launch.",
+      presetControl("agentCap", uc.agentCap, String, "effort-ultracode-cap-")));
+    list.appendChild(S.row("Usage guard", "Ultracode will not arm above this share of plan usage.",
+      presetControl("threshold", uc.threshold, function (v) { return v + "%"; }, "effort-ultracode-guard-")));
   }
 
-  function pickerRow(testId, nameText, descText, onClick) {
-    var row = document.createElement("button");
-    row.type = "button";
-    row.className = "model-picker-item";
-    row.setAttribute("data-testid", testId);
-    var body = document.createElement("div");
-    body.className = "model-picker-item-body";
-    var name = document.createElement("span");
-    name.className = "model-picker-item-name";
-    name.textContent = nameText;
-    var desc = document.createElement("span");
-    desc.className = "model-picker-item-desc";
-    desc.textContent = descText;
-    body.appendChild(name);
-    body.appendChild(desc);
-    row.appendChild(body);
-    row.addEventListener("click", onClick);
-    return row;
+  // A segmented control over a limit's presets; a saved value outside them joins in order.
+  function presetControl(key, current, label, testPrefix) {
+    var values = LIMIT_PRESETS[key].slice();
+    if (values.indexOf(current) === -1) values.push(current);
+    values.sort(function (x, y) { return x - y; });
+    var options = values.map(function (v) { return [v, label(v)]; });
+    return window.HaSettings.segmented(options, current, function (v) {
+      var change = {};
+      change[key] = v;
+      setLimit(change);
+    }, testPrefix);
   }
 
   function formatTokens(n) {
-    return "+" + Math.round(n / 1000) + "k";
-  }
-
-  // Click-to-cycle rows for the ultracode limits; each change is saved as the default for new tabs.
-  function limitRows() {
-    var uc = latest.ultracode;
-    return [
-      pickerRow("effort-ultracode-mode", uc.mode === "once" ? "arms one prompt" : "stays armed",
-        "click to switch; one prompt disarms after sending",
-        function () { setLimit({ mode: uc.mode === "once" ? "stay" : "once" }); }),
-      pickerRow("effort-ultracode-budget", "budget " + formatTokens(uc.budget) + " tokens",
-        "token target sent with the prompt; click to change",
-        function () { setLimit({ budget: nextPreset("budget", uc.budget) }); }),
-      pickerRow("effort-ultracode-cap", "agent cap " + uc.agentCap,
-        "most agents a workflow may launch; click to change",
-        function () { setLimit({ agentCap: nextPreset("agentCap", uc.agentCap) }); }),
-      pickerRow("effort-ultracode-guard", "guard at " + uc.threshold + "% plan usage",
-        "ultracode will not arm above this; click to change",
-        function () { setLimit({ threshold: nextPreset("threshold", uc.threshold) }); })
-    ];
-  }
-
-  function nextPreset(key, current) {
-    var list = LIMIT_PRESETS[key];
-    var next = list.find(function (v) { return v > current; });
-    return next === undefined ? list[0] : next;
+    return Math.round(n / 1000) + "k";
   }
 
   function setLimit(change) {
@@ -132,34 +99,11 @@
     // Optimistic: Python re-pushes the authoritative limits.
     Object.keys(change).forEach(function (k) { latest.ultracode[k] = change[k]; });
     updateChip();
-    if (picker.isOpen()) render();
+    refresh();
     a.set_ultracode_limits(change.mode || null, change.budget || null, change.agentCap || null, change.threshold || null)
       .catch(function (err) {
         if (window.HvToast) window.HvToast.error("Ultracode limit change failed: " + err);
       });
-  }
-
-  // Toggle row under the effort levels: ultracode is independent of the level.
-  function ultracodeRow() {
-    var row = document.createElement("button");
-    row.type = "button";
-    row.className = "model-picker-item effort-ultracode-row";
-    row.setAttribute("data-testid", "effort-option-ultracode");
-    row.setAttribute("aria-pressed", latest.ultracode.on ? "true" : "false");
-    if (latest.ultracode.on) row.classList.add("is-current");
-    var body = document.createElement("div");
-    body.className = "model-picker-item-body";
-    var name = document.createElement("span");
-    name.className = "model-picker-item-name";
-    name.textContent = "ultracode " + (latest.ultracode.on ? "on" : "off");
-    var desc = document.createElement("span");
-    desc.className = "model-picker-item-desc";
-    desc.textContent = "multi-agent orchestration, sent with each prompt in this tab";
-    body.appendChild(name);
-    body.appendChild(desc);
-    row.appendChild(body);
-    row.addEventListener("click", function () { onToggleUltracode(!latest.ultracode.on); });
-    return row;
   }
 
   function onToggleUltracode(on) {
@@ -169,6 +113,7 @@
     // Optimistic: Python re-pushes the authoritative state.
     latest.ultracode.on = on;
     updateChip();
+    refresh();
     // A refused change (usage guard) shows its own notice and the pushed state reverts the chip.
     a.set_ultracode(on).catch(function (err) {
       if (window.HvToast) window.HvToast.error("Ultracode change failed: " + err);
@@ -191,6 +136,7 @@
     // Optimistic: Python re-pushes the authoritative state (or an error toast).
     latest.current = value;
     updateChip();
+    refresh();
     a.set_effort(value).then(function (ok) {
       if (!ok && window.HvToast) window.HvToast.error("Effort change failed");
     }).catch(function (err) {
@@ -211,6 +157,12 @@
     picker.toggle();
   };
 
+  // Redraws the list wherever it is showing: the dropdown or the settings view.
+  function refresh() {
+    if (picker.isOpen() || window._settingsViewOpen) render();
+  }
+  window._effortPickerRender = render;
+
   window.__acpEffort = function (data) {
     if (!data || typeof data !== "object") return;
     var uc = data.ultracode || {};
@@ -228,7 +180,7 @@
       threshold: uc.threshold || latest.ultracode.threshold
     };
     updateChip();
-    if (picker.isOpen()) render();
+    refresh();
   };
 
   function seed() {

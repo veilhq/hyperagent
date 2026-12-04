@@ -474,16 +474,16 @@ function applyAccent(palette) {
     }
   }
 
-  // In light mode, force blue palette + primary-color semantics
+  // In light mode, force the primary palette: blue accent, yellow warm, red comp
   if (root.classList.contains('a11y-bw-theme')) {
     hex = '#0000ff';
     rs.setProperty('--accent', '#0000ff');
     rs.setProperty('--accent-dim', '#0000cc');
     rs.setProperty('--accent-glow', 'rgba(0,0,255,0.15)');
     rs.setProperty('--accent-border', '#0000ff');
-    rs.setProperty('--warm', '#0000ff');
+    rs.setProperty('--warm', '#ffd500');
     rs.setProperty('--cool', '#0000ff');
-    rs.setProperty('--comp', '#0000ff');
+    rs.setProperty('--comp', '#ff0000');
     rs.setProperty('--success', '#007a00');
     rs.setProperty('--warning', '#b35900');
     rs.setProperty('--error', '#cc0000');

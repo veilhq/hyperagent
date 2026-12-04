@@ -191,18 +191,23 @@ function _withTabContext(tabId, fn) {
   }
 })();
 
-// --- Completed executions badge ---
-// Counts background tabs whose execution finished but haven't been viewed yet
-// (i.e. tabs carrying the `done` class). Cleared when the user activates the tab.
+// --- Sidebar toggle badge ---
+// Counts background tabs that need the Operator (open question) or finished unseen;
+// takes the warning tone while any tab needs input.
 function _updateTabBadge() {
   var count = 0;
+  var needsInput = false;
   var ids = Object.keys(tabs);
   for (var i = 0; i < ids.length; i++) {
     var t = tabs[ids[i]];
-    if (t && t.el && t.el.classList.contains('done')) count++;
+    if (!t || !t.el || ids[i] === activeTabId) continue;
+    var waiting = t.el.classList.contains('needs-input');
+    if (waiting) needsInput = true;
+    if (waiting || t.el.classList.contains('done')) count++;
   }
   var badge = document.getElementById('sidebar-toggle-badge');
   if (!badge) return;
+  badge.classList.toggle('needs-input', needsInput);
   if (count > 0) {
     badge.textContent = String(count);
     badge.classList.add('visible');
@@ -210,6 +215,15 @@ function _updateTabBadge() {
     badge.classList.remove('visible');
   }
 }
+
+// Marks or clears a tab's open-question state; called by the question card module.
+function _setTabNeedsInput(tabId, on) {
+  var tab = tabs[tabId];
+  if (!tab || !tab.el) return;
+  tab.el.classList.toggle('needs-input', !!on);
+  _updateTabBadge();
+}
+window._setTabNeedsInput = _setTabNeedsInput;
 
 // --- Tab management ---
 
@@ -249,7 +263,7 @@ function _addTabToUI(tabId, title, sessionId) {
   var tabEl = document.createElement('div');
   tabEl.className = 'nav-tab sidebar-tab-item';
   tabEl.setAttribute('data-tab-id', tabId);
-  tabEl.innerHTML = '<span class="sidebar-tab-dither"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span>'
+  tabEl.innerHTML = '<span class="glyph-tile" aria-hidden="true"></span>'
     + '<span class="sidebar-tab-item-title">' + _escTabHtml(title || 'New Chat') + '</span>'
     + '<button class="sidebar-tab-item-close" data-tooltip="Close tab" aria-label="Close tab">&times;</button>';
 
@@ -315,6 +329,8 @@ function switchTab(tabId) {
   _syncTaskPanelToActiveTab();
   if (window._syncWorkflowCards) window._syncWorkflowCards();
   if (window._syncQuestionCards) window._syncQuestionCards();
+  if (window._syncPromptQueue) window._syncPromptQueue();
+  if (window._syncStopRestart) window._syncStopRestart();
 
   // Swap the global `msgs` reference to point to this tab's container
   msgs = tabs[tabId].msgsEl;
@@ -666,7 +682,7 @@ window.__acpError = function(data) {
   // so background-tab failures don't sit unseen under a different tab.
   if (_origAcpError) _origAcpError(data);
 
-  // Mark the tab as errored so the sidebar dither shows the failure glyph.
+  // Mark the tab as errored so the sidebar glyph tile shows the failure X.
   // Without this, __acpTurnEnd's _markDone() would tag a failed prompt with
   // `done` and render the success pattern. `crashed` is reserved for
   // subprocess death (state machine), so prompt-level failures need their
@@ -763,7 +779,7 @@ function _registerInitialTab(tabId) {
   var tabEl = document.createElement('div');
   tabEl.className = 'nav-tab sidebar-tab-item active';
   tabEl.setAttribute('data-tab-id', tabId);
-  tabEl.innerHTML = '<span class="sidebar-tab-dither"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span>'
+  tabEl.innerHTML = '<span class="glyph-tile" aria-hidden="true"></span>'
     + '<span class="sidebar-tab-item-title">New Chat</span>'
     + '<button class="sidebar-tab-item-close" data-tooltip="Close tab" aria-label="Close tab">&times;</button>';
 

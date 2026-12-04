@@ -190,9 +190,11 @@ Five ecosystem JS modules (`HvCursorBox`, `HvNoiseField`, `HvGreeting`, `HvCurso
 
 | Key | Action |
 |-----|--------|
-| Enter | Send message |
+| Enter | Send message; while the agent is working, steer it into the running turn (queues on agents without steering) |
+| Alt+Enter | Queue the message to send after the running turn |
+| Ctrl+Enter | Interrupt the running turn and send now |
 | Shift+Enter | New line |
-| Escape | Cancel prompt / close overlay |
+| Escape | Cancel prompt / close overlay (if the agent ignores the Stop, the button turns into Restart) |
 | / | Focus input |
 | ? | Toggle shortcuts overlay |
 | Ctrl+\ | Toggle sidebar |

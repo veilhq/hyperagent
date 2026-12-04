@@ -142,17 +142,6 @@
       badge.className = "label-badge model-picker-item-default-badge";
       badge.textContent = "default";
       meta.appendChild(badge);
-    } else {
-      var setDefault = document.createElement("button");
-      setDefault.className = "model-picker-set-default";
-      setDefault.type = "button";
-      setDefault.textContent = "set default";
-      setDefault.setAttribute("data-tooltip", "Make this the default model for new sessions (global agent setting)");
-      setDefault.addEventListener("click", function (e) {
-        e.stopPropagation();
-        onSetDefault(model.modelId, setDefault);
-      });
-      meta.appendChild(setDefault);
     }
 
     row.appendChild(meta);
@@ -183,22 +172,67 @@
     });
   }
 
-  function onSetDefault(modelId, btnEl) {
-    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.set_default_model) return;
-    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "..."; }
-    window.pywebview.api.set_default_model(modelId).then(function (ok) {
-      if (ok) {
-        if (window.HvToast) window.HvToast.success("Default model set to " + shortName(modelId));
-        // Backend broadcasts __acpModels with updated defaultModelId - no manual refresh needed.
-      } else {
-        if (window.HvToast) window.HvToast.error("Failed to set the default model");
-        if (btnEl) { btnEl.disabled = false; btnEl.textContent = "set default"; }
-      }
+  // Fills the settings view's default-model select, grouped like the dropdown; hidden with no models.
+  function renderDefaultSelect() {
+    var row = document.getElementById("default-model-row");
+    var select = document.getElementById("default-model-select");
+    if (!row || !select) return;
+    var models = latest.availableModels || [];
+    row.hidden = !models.length;
+    if (!models.length || select.disabled) return;
+    select.innerHTML = "";
+    var buckets = {};
+    models.forEach(function (m) {
+      var g = groupFor(m.modelId);
+      (buckets[g] = buckets[g] || []).push(m);
+    });
+    GROUP_ORDER.forEach(function (g) {
+      var items = buckets[g];
+      if (!items || !items.length) return;
+      var group = document.createElement("optgroup");
+      group.label = g;
+      items.forEach(function (m) {
+        var opt = document.createElement("option");
+        opt.value = m.modelId;
+        opt.textContent = m.name || m.modelId;
+        group.appendChild(opt);
+      });
+      select.appendChild(group);
+    });
+    select.value = latest.defaultModelId || "";
+  }
+
+  // Saves the picked default; the backend re-pushes __acpModels with the new defaultModelId.
+  function onSetDefault() {
+    var select = document.getElementById("default-model-select");
+    var a = window.pywebview && window.pywebview.api;
+    if (!select || !a || !a.set_default_model) return;
+    var modelId = select.value;
+    if (!modelId || modelId === latest.defaultModelId) return;
+    var revert = function (msg) {
+      if (window.HvToast) window.HvToast.error(msg);
+      select.disabled = false;
+      renderDefaultSelect();
+    };
+    select.disabled = true;
+    a.set_default_model(modelId).then(function (ok) {
+      if (!ok) return revert("Failed to set the default model");
+      latest.defaultModelId = modelId;
+      select.disabled = false;
+      updateButtonLabel();
+      renderDefaultSelect();
+      if (window.HvToast) window.HvToast.success("Default model set to " + shortName(modelId));
     }).catch(function (err) {
-      if (window.HvToast) window.HvToast.error("Failed to set the default model: " + err);
-      if (btnEl) { btnEl.disabled = false; btnEl.textContent = "set default"; }
+      revert("Failed to set the default model: " + err);
     });
   }
+
+  window._defaultModelRender = renderDefaultSelect;
+  (function wireDefaultSelect() {
+    var select = document.getElementById("default-model-select");
+    if (select) select.addEventListener("change", onSetDefault);
+    else document.addEventListener("DOMContentLoaded", wireDefaultSelect);
+  })();
 
   // --- Dropdown open/close (behavior via HvDisclosure) ---
 
@@ -229,6 +263,7 @@
     if (data.defaultModelId != null) latest.defaultModelId = data.defaultModelId;
     updateButtonLabel();
     if (isOpen()) renderDropdown();
+    renderDefaultSelect();
   };
 
   // --- Initial seed ---
@@ -265,5 +300,15 @@
         clearInterval(iv);
       }
     }, 250);
+  });
+
+  // Keeps the prompt text clear of the in-field model chip as its label changes width.
+  whenReady(function () {
+    var chip = document.getElementById("model-picker-btn");
+    var wrap = chip && chip.closest(".input-wrap");
+    if (!wrap || typeof ResizeObserver !== "function") return;
+    new ResizeObserver(function () {
+      wrap.style.setProperty("--input-model-w", chip.offsetWidth + "px");
+    }).observe(chip);
   });
 })();

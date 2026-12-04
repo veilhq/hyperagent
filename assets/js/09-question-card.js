@@ -159,10 +159,18 @@ window._syncQuestionCards = function() {
   });
 };
 
+// Flags the tab's sidebar row while any of its questions is still open.
+function syncTabNeedsInput(tabId) {
+  if (!tabId || !window._setTabNeedsInput) return;
+  var open = Object.keys(questionCards).some(function(id) { return questionCards[id].data._tabId === tabId; });
+  window._setTabNeedsInput(tabId, open);
+}
+
 window.__acpQuestion = function(data) {
   if (!data || !data.toolCallId || questionCards[data.toolCallId]) return;
   if (!data.questions || !data.questions.length) return;
   questionCards[data.toolCallId] = { data: data, step: 0, answers: {}, el: null };
+  syncTabNeedsInput(data._tabId);
   if (!data._tabId || data._tabId === activeTabId) {
     showQuestionCard(questionCards[data.toolCallId]);
   } else if (window.HvToast) {
@@ -225,6 +233,7 @@ window.__acpQuestionClosed = function(data) {
   if (!card) return;
   hideQuestionCard(card);
   delete questionCards[data.toolCallId];
+  syncTabNeedsInput(card.data._tabId);
   if (data.action !== 'accept' && data.action !== 'decline') return;
   var container = tabContainerFor(card.data);
   if (!container) return;

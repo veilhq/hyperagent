@@ -1,4 +1,5 @@
-// Status sprite: Hyperagent's state as one-dot line-work on a 25x25 square-cell LED grid.
+// Status sprite: Hyperagent's state as one-dot line-work on a 25x25 square-cell LED grid, or as a 5x5 field of glyph tiles.
+// A double click on the sprite switches style; the choice is saved.
 (function () {
   'use strict';
   var GRID = 25, CELLS = GRID * GRID, CENTER = (GRID - 1) / 2, RADIUS = GRID / 2;
@@ -217,6 +218,92 @@
     return levels;
   }
 
+  // Glyph tile style: rounded tiles knocked out with a hatch (1-3, by density), a plus, an X, or a sweep line, like the HyperKit glyph tile.
+  var TILE_GRID = 5, TILE_COUNT = TILE_GRID * TILE_GRID, TILE_CENTER = (TILE_GRID - 1) / 2, TILE_MAX_RING = Math.floor(TILE_CENTER);
+  var MARK_NONE = 0, MARK_HATCH = 1, MARK_PLUS = 4, MARK_CROSS = 5, MARK_SWEEP = 6, SWEEP_STEPS = 4;
+  // Mark strokes in a 24-unit box, matching the glyph tile SVGs; index is the mark. Sweep runs vertical, /, horizontal, \.
+  var MARK_SEGMENTS = [
+    [], [[4, 20, 20, 4]], [[2, 14, 14, 2], [10, 22, 22, 10]], [[2, 9, 9, 2], [4, 20, 20, 4], [15, 22, 22, 15]],
+    [[12, 4, 12, 20], [4, 12, 20, 12]], [[5, 19, 19, 5], [5, 5, 19, 19]],
+    [[12, 3, 12, 21]], [[5.6, 18.4, 18.4, 5.6]], [[3, 12, 21, 12]], [[5.6, 5.6, 18.4, 18.4]]
+  ];
+  // Square ring index of tile i from the center tile (ring 0).
+  function tileRing(i) {
+    return Math.floor(Math.max(Math.abs(i % TILE_GRID - TILE_CENTER), Math.abs(Math.floor(i / TILE_GRID) - TILE_CENTER)));
+  }
+  function blankTiles() {
+    var tiles = [];
+    for (var i = 0; i < TILE_COUNT; i++) tiles.push({ mark: MARK_NONE, ink: 0, tint: '--live' });
+    return tiles;
+  }
+  // Sweep mark for a step count; four steps per blink beat, matching the HyperKit running loader.
+  function sweepMark(step) {
+    return MARK_SWEEP + ((step % SWEEP_STEPS) + SWEEP_STEPS) % SWEEP_STEPS;
+  }
+  // Every tile runs the loader sweep, each ring one step behind the ring inside it, dimming outward.
+  function rippleTiles(t, ink) {
+    var step = Math.floor(t * SWEEP_STEPS / BLINK_TICKS);
+    return blankTiles().map(function (tile, i) {
+      var ring = tileRing(i);
+      return { mark: sweepMark(step - ring), ink: ink * (1 - 0.2 * ring), tint: '--live' };
+    });
+  }
+  // One tile pattern per status: (tick, per-stage memory, status) -> 25 tiles.
+  var TILE_PATTERNS = {
+    sleep: function () {
+      var tiles = blankTiles();
+      tiles[TILE_COUNT >> 1] = { mark: MARK_HATCH, ink: 0.3, tint: '--live' };
+      return tiles;
+    },
+    idle: function (t, memory) {
+      var phase = t % BLINK_TICKS;
+      if (phase === 0 || !memory.pair) memory.pair = 1 + Math.floor(memory.rng() * TILE_MAX_RING);
+      return blankTiles().map(function (tile, i) {
+        if (Math.floor(i / TILE_GRID) !== TILE_CENTER) return tile;
+        tile.mark = MARK_HATCH;
+        tile.ink = phase < BLINK_TICKS / 2 && Math.abs(i % TILE_GRID - TILE_CENTER) === memory.pair ? 0.9 : 0.35;
+        return tile;
+      });
+    },
+    live: function (t) { return rippleTiles(t / 2, 0.5); },
+    busy: function (t) { return rippleTiles(t, 1); },
+    // Pluses fill ring by ring from the center, the newest ring brightest.
+    success: function (t) {
+      var front = Math.floor((t % 24) / 3);
+      return blankTiles().map(function (tile, i) {
+        var ring = tileRing(i);
+        if (ring > front) return tile;
+        return { mark: MARK_PLUS, ink: ring === front && front <= TILE_MAX_RING ? 1 : 0.55, tint: '--success' };
+      });
+    },
+    // The center tile runs the running sweep while a dim ring pings outward.
+    waiting: function (t) {
+      var ping = Math.floor((t % PING_TICKS) / 3) + 1;
+      return blankTiles().map(function (tile, i) {
+        var ring = tileRing(i);
+        if (ring === 0) return { mark: sweepMark(Math.floor(t * SWEEP_STEPS / BLINK_TICKS)), ink: 1, tint: '--warning' };
+        if (ring === ping && ping <= TILE_MAX_RING) return { mark: MARK_HATCH, ink: 0.8 - 0.5 * ping / TILE_MAX_RING, tint: '--warning' };
+        return tile;
+      });
+    },
+    beacon: function (t) {
+      var tiles = blankTiles();
+      tiles[TILE_COUNT >> 1] = { mark: MARK_CROSS, ink: t % BEACON_TICKS < 3 ? 1 : 0.35, tint: '--error' };
+      return tiles;
+    },
+    // X tiles scattered at random over 15-30% of the field, re-rolled every spike frame.
+    alarm: function (t, memory) {
+      if (t % SPIKE_TICKS === 0 || !memory.last) {
+        var tiles = blankTiles(), count = Math.max(2, Math.round(TILE_COUNT * (0.15 + memory.rng() * 0.15)));
+        for (var k = 0; k < count; k++) {
+          tiles[Math.floor(memory.rng() * TILE_COUNT)] = { mark: MARK_CROSS, ink: memory.rng() < 0.4 ? 1 : 0.55, tint: '--error' };
+        }
+        memory.last = tiles;
+      }
+      return memory.last;
+    }
+  };
+
   function stateOf(status) {
     if (status.error_age !== null) return status.error_age < ALARM_S ? 'alarm' : 'beacon';
     if (status.waiting) return 'waiting';
@@ -237,16 +324,37 @@
   var shownLevels = new Int16Array(CELLS);
   var status = null, ticks = 0, dirty = true;
   var focus = { state: null };
+  var STYLES = { lines: 'line-work', tiles: 'glyph tiles' }, LABEL_HOLD_TICKS = 15;
+  var style = 'lines', labelHold = 0;
 
   function showLabel() {
+    if (ticks < labelHold) return;
     label.textContent = status ? describe(status, focus.state) : 'waiting';
   }
   function show(state) {
     if (state === focus.state) return;
     var seed = hash(SEED_NAME);
     var rng = mulberry32(seed + SEVERITY.indexOf(state) * 7919);
-    focus = { state: state, rng: rng, pattern: PATTERNS[state], data: PATTERNS[state].init(rng, seed) };
+    focus = { state: state, rng: rng, pattern: PATTERNS[state], data: PATTERNS[state].init(rng, seed), tileTicks: 0, memory: { rng: rng } };
     showLabel();
+  }
+  // Switches the drawing style and starts the current stage over from a blank field.
+  function setStyle(next) {
+    if (!STYLES[next]) next = 'lines';
+    style = next;
+    [morph.ink, morph.target, morph.flash, morph.ghost, field].forEach(function (values) { values.fill(0); });
+    morph.due.fill(-1);
+    shownLevels.fill(-1);
+    focus = { state: null };
+    if (view) view.tileSignature = null;
+    dirty = true;
+  }
+  function switchStyle() {
+    var next = style === 'tiles' ? 'lines' : 'tiles';
+    setStyle(next);
+    label.textContent = STYLES[next];
+    labelHold = ticks + LABEL_HOLD_TICKS;
+    if (api() && api().set_style) api().set_style(next);
   }
 
   // Renders hard-edged square LEDs straight into ImageData; the tile background shows through.
@@ -307,7 +415,13 @@
     });
     var bridge = api();
     if (bridge && bridge.set_tile_region) bridge.set_tile_region(cornerPx);
-    view = { base: new Uint8ClampedArray(width * height * 4), leds: leds, palettes: palettes, tint: null, image: ctx.createImageData(width, height) };
+    var tintRgb = {};
+    TINT_TOKENS.forEach(function (token, index) { tintRgb[token] = tints[index]; });
+    view = {
+      base: new Uint8ClampedArray(width * height * 4), leds: leds, palettes: palettes, tint: null, image: ctx.createImageData(width, height),
+      width: width, height: height, off: off, tints: tintRgb, knock: rgbText(hexToRgb(styles.getPropertyValue('--bg-raised'))),
+      tileRadius: (parseFloat(styles.getPropertyValue('--radius')) || 0) * dpr, tileSignature: null
+    };
     shownLevels.fill(-1);
     dirty = true;
   }
@@ -340,16 +454,57 @@
     ctx.putImageData(view.image, 0, 0);
   }
 
+  function rgbText(rgb) { return 'rgb(' + rgb.join(',') + ')'; }
+  // Blend of the off color toward a tint by ink in [0, 1].
+  function inkColor(tint, ink) {
+    return rgbText([0, 1, 2].map(function (channel) { return Math.round(view.off[channel] + (tint[channel] - view.off[channel]) * ink); }));
+  }
+  // Draws the tile field centered in the canvas; skips the frame when nothing changed.
+  function drawTiles(tiles) {
+    if (!view) return;
+    var signature = tiles.map(function (tile) { return tile.mark + tile.tint + tile.ink.toFixed(2); }).join();
+    if (!dirty && signature === view.tileSignature) return;
+    dirty = false;
+    view.tileSignature = signature;
+    var size = Math.min(view.width, view.height), margin = Math.round(size * 0.09), gutter = Math.max(2, Math.round(size * 0.035));
+    var side = (size - margin * 2 - gutter * (TILE_GRID - 1)) / TILE_GRID;
+    var originX = (view.width - size) / 2 + margin, originY = (view.height - size) / 2 + margin;
+    var inset = side * 0.07, scale = (side - inset * 2) / 24;
+    ctx.clearRect(0, 0, view.width, view.height);
+    ctx.lineCap = 'round';
+    tiles.forEach(function (tile, i) {
+      var x = originX + (i % TILE_GRID) * (side + gutter), y = originY + Math.floor(i / TILE_GRID) * (side + gutter);
+      ctx.fillStyle = tile.mark === MARK_NONE ? rgbText(view.off) : inkColor(view.tints[tile.tint], tile.ink);
+      ctx.beginPath();
+      ctx.roundRect(x, y, side, side, view.tileRadius);
+      ctx.fill();
+      if (tile.mark === MARK_NONE) return;
+      ctx.strokeStyle = view.knock;
+      ctx.lineWidth = Math.max(1.5, 3 * scale);
+      ctx.beginPath();
+      MARK_SEGMENTS[tile.mark].forEach(function (segment) {
+        ctx.moveTo(x + inset + segment[0] * scale, y + inset + segment[1] * scale);
+        ctx.lineTo(x + inset + segment[2] * scale, y + inset + segment[3] * scale);
+      });
+      ctx.stroke();
+    });
+  }
+
   function tick() {
     if (!document.hidden) {
+      var tiles = null;
       if (status) {
         show(stateOf(status));
-        focus.pattern.step(focus.data, focus.rng, status);
-        advance(field);
+        if (style === 'tiles') tiles = TILE_PATTERNS[focus.state](focus.tileTicks++, focus.memory, status);
+        else {
+          focus.pattern.step(focus.data, focus.rng, status);
+          advance(field);
+        }
         if (ticks % 10 === 0) showLabel();
       }
       ticks++;
-      draw();
+      if (style === 'tiles') drawTiles(tiles || blankTiles());
+      else draw();
     }
     setTimeout(tick, reduceMotion ? REDUCED_TICK_MS : TICK_MS);
   }
@@ -399,17 +554,23 @@
     pending = true;
     api().drag_to().then(function () { pending = false; }, function () { pending = false; });
   });
-  function endGesture() {
+  // Two taps without a drag inside DOUBLE_TAP_MS switch the style.
+  var DOUBLE_TAP_MS = 400, lastTap = 0;
+  function endGesture(tapped) {
     var g = gesture;
     gesture = null;
     if (g && api()) api().end_drag(g.moved);
+    if (!g || g.moved || !tapped) return;
+    var now = Date.now();
+    if (now - lastTap < DOUBLE_TAP_MS) { lastTap = 0; switchStyle(); } else lastTap = now;
   }
-  sprite.addEventListener('pointerup', endGesture);
-  sprite.addEventListener('pointercancel', endGesture);
+  sprite.addEventListener('pointerup', function () { endGesture(true); });
+  sprite.addEventListener('pointercancel', function () { endGesture(false); });
   sprite.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   window.addEventListener('pywebviewready', function () {
     api().get_accent().then(applySpriteTheme).catch(layout);
+    if (api().get_style) api().get_style().then(function (saved) { setStyle(saved && saved.style); });
     pollStatus();
   });
   window.addEventListener('resize', layout);

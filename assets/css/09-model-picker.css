@@ -153,9 +153,6 @@
 .model-picker-item:hover .model-picker-item-rate {
   border-color: var(--border-strong);
 }
-.model-picker-item:hover .model-picker-set-default {
-  opacity: 1;
-}
 
 /* ---- Item body (name + description) ---- */
 .model-picker-item-body { min-width: 0; }
@@ -231,83 +228,47 @@
 .model-picker-item-default-badge {
 }
 
-/* ---- "Set as default" button - appears on hover ---- */
-.model-picker-set-default {
-  opacity: 0;
-  font-family: var(--font);
-  font-size: var(--fs-mono);
-  padding: var(--border-rail) var(--chip-padding-x);
-  border: var(--border-hair) solid var(--border-strong);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-transform: uppercase;
-  letter-spacing: var(--chip-letter-spacing);
-  transition: opacity var(--motion-fast) var(--ease),
-              color var(--motion-fast) var(--ease),
-              border-color var(--motion-fast) var(--ease);
-}
-.model-picker-item:hover .model-picker-set-default,
-.model-picker-set-default:focus { opacity: 1; }
-.model-picker-set-default:hover {
-  color: var(--interactive);
-  border-color: var(--interactive);
-}
-
 /* ---- Reduced motion: handled by Hyperkit accessibility.css blanket ---- */
 
 /* =========================================================================
-   Model meta line - backend / model / effort / skills / version sit in one
-   quiet row above the input instead of the top status cluster. Text-only
-   triggers in dim ink; dropdowns open upward.
+   In-field model chip - sits at the right edge of the prompt textarea,
+   pinned to its bottom line. Quiet dim ink; the dropdown opens upward.
    ========================================================================= */
 
-.model-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-5) 0;
-  background: var(--bg-surface);
+.input-model-picker {
+  position: absolute;
+  right: var(--space-1);
+  bottom: calc((30px - 20px) / 2);
 }
-.model-meta:not(:has(.model-picker:not([hidden]), .cli-version:not(:empty))) { display: none; }
+/* The textarea reserves room for the chip; the width is measured in JS. */
+.input-wrap #input { padding-right: calc(var(--input-model-w, 0px) + var(--space-2)); }
 
-.model-meta .model-picker-btn,
-.model-meta .cli-version {
+.input-model-picker .model-picker-btn {
   border-color: transparent;
   color: var(--text-dim);
 }
-.model-meta .model-picker-btn:hover,
-.model-meta .cli-version:hover {
+.input-model-picker .model-picker-btn:hover {
   color: var(--interactive);
   border-color: var(--border);
 }
-.model-meta .model-picker-btn.model-picker-open,
-.model-meta .cli-version.cli-version-open {
+.input-model-picker .model-picker-btn.model-picker-open {
   color: var(--selected);
   border-color: var(--selected);
 }
 
-.model-meta .model-picker-dropdown,
-.model-meta .cli-version-dropdown {
+.input-model-picker .model-picker-dropdown {
   top: auto;
-  bottom: calc(100% + var(--space-1));
-  right: 0;
+  bottom: calc(100% + var(--space-2));
+  right: calc(-1 * var(--space-1));
   left: auto;
   transform: translateY(4px);
 }
-.model-meta .model-picker-dropdown.open,
-.model-meta .cli-version-dropdown.open {
+.input-model-picker .model-picker-dropdown.open {
   transform: translateY(0);
 }
 
-/* ---- Ultracode: the effort dropdown's toggle row and the per-tab window marks ---- */
+/* ---- Ultracode: the per-tab window marks ---- */
 body { --ultracode-tone: var(--comp); }
-.effort-ultracode-row {
-  border-top: var(--border-hair) solid var(--border);
-}
 
 /* Status chip: filled comp, same silhouette as .status-title. */
 .status-ultracode {

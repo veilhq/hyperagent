@@ -47,35 +47,22 @@
   animation: activityBadgeOut var(--motion-slow) var(--ease) forwards;
 }
 
-/* ---- Dither: 3-cell marching indicator ----
-   Reuses the ecosystem dither language (tab state, thought stream) at a size
-   that fits inline in a topbar badge. */
-.activity-dither {
-  display: inline-flex;
-  gap: var(--border-hair);
+/* ---- State glyph ----
+   HyperKit .glyph-tile in the badge tone: cycles while running, then holds a
+   plus (done) or X (failed) through the fade-out. */
+.activity-glyph {
+  --glyph-tile-tone: currentColor;
+  --glyph-tile-mark: var(--glyph-mark-hatch-2);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: glyph-tile-cycle;
 }
-.activity-dither > span {
-  width: 2px;
-  height: 2px;
-  background: currentColor;
-  opacity: 0.2;
-  animation: activityDither var(--period-blink) linear infinite; /* off-scale: dither chase cycle, delays are 1/3 divisions */
+.activity-badge.is-done .activity-glyph {
+  --glyph-tile-mark: var(--glyph-mark-plus);
+  --glyph-tile-cycle: none;
 }
-.activity-dither > span:nth-child(1) { animation-delay: 0s; }
-.activity-dither > span:nth-child(2) { animation-delay: calc(var(--period-blink) * 1 / 3); }
-.activity-dither > span:nth-child(3) { animation-delay: calc(var(--period-blink) * 2 / 3); }
-
-/* Terminal states hold a solid indicator rather than marching. */
-.activity-badge.is-done .activity-dither > span,
-.activity-badge.is-failed .activity-dither > span {
-  animation: none;
-  opacity: 0.9;
-}
-
-@keyframes activityDither {
-  0%, 100% { opacity: 0.2; }
-  15%      { opacity: 1; }
-  40%      { opacity: 0.2; }
+.activity-badge.is-failed .activity-glyph {
+  --glyph-tile-mark: var(--glyph-mark-x);
+  --glyph-tile-cycle: none;
 }
 
 @keyframes activityBadgeIn {
@@ -93,7 +80,7 @@
    The tab whose title is being generated dims its placeholder title, so the
    pending rename is visible at its destination - not only in the topbar.
 
-   Deliberately text-only: `.sidebar-tab-item` is a 2-column grid (dither,
+   Deliberately text-only: `.sidebar-tab-item` is a 2-column grid (glyph,
    title) with the close button absolutely positioned, so adding a third
    in-flow indicator element would wrap to a new row. The animated indicator
    lives in the topbar activity badge instead; here we only restyle text. */
@@ -123,23 +110,4 @@
 .sidebar-tab-edited-mark {
   margin-left: var(--space-1);
   color: var(--warning);
-}
-
-/* ---- Reduced motion ----
-   zz-accessibility.css already collapses every animation globally (duration
-   0.001ms, iteration 1), so no `animation: none` is needed here. What that
-   global rule cannot do is fix the resting value: the dither keyframes end at
-   opacity 0.2, which leaves the indicator nearly invisible once the animation
-   is neutered. Raising the static opacity keeps it readable as a solid marker.
-   Fill-mode is unset, so the static value applies after the collapsed run. */
-/* ---- Reduced motion: opacity fallback ----
-   Hyperkit blanket kills the animation; this raises static opacity so
-   dither dots remain visible as a solid marker (default frame = 0.2). */
-@media (prefers-reduced-motion: reduce) {
-  .activity-dither > span {
-    opacity: 0.7;
-  }
-}
-html.a11y-reduce-motion .activity-dither > span {
-  opacity: 0.7;
 }

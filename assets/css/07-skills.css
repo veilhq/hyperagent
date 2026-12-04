@@ -1,14 +1,6 @@
 /* ===== Hyperagent: Skill Activation UI ===== */
 
-/* ---- Topbar skills chip (dropdown rows reuse the model picker's) ---- */
-.skills-picker-item {
-  padding: var(--space-2) var(--space-3);
-}
-.skills-picker-item .model-picker-item-desc {
-  white-space: normal;
-}
-
-/* One-shot border flash on a fresh activation. */
+/* One-shot border flash on a fresh activation (skills chip and settings gear). */
 .skills-picker-pulse {
   animation: skillsChipPulse var(--motion-linger) var(--ease);
 }
@@ -20,33 +12,42 @@
 .skill-card {
   align-self: flex-start;
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   margin: var(--space-1) 0;
   background: transparent;
   border: var(--border-hair) solid var(--border);
   border-radius: var(--radius);
   max-width: clamp(300px, 85%, 600px);
   animation: skillCardIn var(--motion-slow) var(--ease);
-  transition: border-color var(--motion-fast) var(--ease);
 }
-.skill-card:hover {
-  border-color: var(--interactive);
+.skill-card-icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.skill-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 .skill-card-name {
   font-size: var(--fs-mono);
-  letter-spacing: var(--track-body);
+  line-height: var(--lh-ui);
+  letter-spacing: var(--track-label);
   text-transform: uppercase;
   color: var(--text-bright);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .skill-card-desc {
-  font-size: var(--fs-mono);
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-sm);
+  line-height: var(--lh-prose);
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 @keyframes skillCardIn {

@@ -97,6 +97,8 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         # Edit tool calls waiting for their path / completion before HyperEye hears about them.
         self._pending_file_changes = {}
         self._cancelled = threading.Event()
+        self._cancelled_at = 0.0
+        self._cancel_ignored_pushed = False
         self._current_model_id = None
         self._available_models = []
         # Slash commands the agent advertises: [{name, description, hint}].
@@ -121,6 +123,9 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         # initialize promptCapabilities. Gates the frontend attach affordance
         # so image content blocks are never sent to an agent that rejects them.
         self._image_capable = False
+        # Whether the agent advertised the `_session/steering` extension, which
+        # injects a message into the running turn instead of queuing a prompt.
+        self._steering = False
         # List collecting session/update notifications during a history
         # replay (session/load on an ACP-listed backend); None otherwise.
         self._replay_capture = None
@@ -239,6 +244,10 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
             self.connect()
 
     AUTO_RECOVER_MAX = 2
+
+    # Seconds after a Stop before turn output still arriving means the agent ignored it.
+    CANCEL_GRACE = 5
+    _TURN_WORK_UPDATES = frozenset({"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"})
 
     # Seconds before a slow initialize shows a "still starting" notice, and
     # before an unanswered initialize / session/load is treated as failed.
@@ -624,6 +633,9 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
                     caps = (result.get("agentCapabilities") or {}).get("promptCapabilities") or {}
                     self._image_capable = bool(caps.get("image"))
                     logger.info("%son_init: image_capable=%s", self._tab_ctx(), self._image_capable)
+                    steering = ((result.get("_meta") or {}).get("steering") or {})
+                    self._steering = isinstance(steering, dict) and steering.get("supported") is True
+                    logger.info("%son_init: steering=%s", self._tab_ctx(), self._steering)
             except Exception as e:
                 logger.warning("%son_init: failed to read promptCapabilities: %s", self._tab_ctx(), e)
             if getattr(self, '_suppress_init_ready', False):
@@ -843,6 +855,30 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         }, self._on_prompt_done)
         self._active_prompt_id = rid
 
+    def steer(self, text, images=None):
+        """Inject a message into the running turn; returns the agent's outcome or None.
+
+        "injected" means the turn took it in; "promptRequired" means the turn had
+        already ended and the caller should send it as a normal prompt.
+        """
+        if not self._steering or self._state != "prompting" or not self._session_id:
+            return None
+        blocks = self._build_prompt_blocks(text, images)
+        if not blocks:
+            return None
+        logger.info("%ssteer: chars=%d images=%d", self._tab_ctx(), len(text or ""), len(images or []))
+        result = self.request_sync("_session/steering", {
+            "sessionId": self._session_id,
+            "prompt": blocks,
+            "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+        }, timeout=10)
+        if not isinstance(result, dict) or "error" in result:
+            logger.warning("%ssteer failed: %s", self._tab_ctx(), result)
+            return None
+        outcome = result.get("outcome")
+        logger.info("%ssteer outcome: %s", self._tab_ctx(), outcome)
+        return outcome
+
     def _on_prompt_done(self, result):
         elapsed = round(time.time() - getattr(self, '_prompt_start', time.time()), 1)
         stop_reason = ""
@@ -1002,6 +1038,8 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         self._cancel_questions()
         if self._state == "prompting" and self._session_id:
             self._cancelled.set()
+            self._cancelled_at = time.time()
+            self._cancel_ignored_pushed = False
             prompt_id = self._active_prompt_id
             if prompt_id is not None:
                 self._pending.pop(prompt_id, None)
@@ -1024,6 +1062,19 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
             self._push_state()
         else:
             logger.warning("%scancel: SKIPPED (state=%s, session=%s)", self._tab_ctx(), self._state, self._session_id)
+            if self._state == "prompting":
+                # No session to cancel yet, so the turn cannot stop; offer a restart.
+                self._push_js("__acpCancelIgnored", {"reason": "noSession"})
+
+    def _note_ignored_cancel(self, su_type):
+        """Push a one-time restart cue when the agent keeps working well after a Stop."""
+        if self._cancel_ignored_pushed or su_type not in self._TURN_WORK_UPDATES:
+            return
+        if time.time() - self._cancelled_at < self.CANCEL_GRACE:
+            return
+        self._cancel_ignored_pushed = True
+        logger.warning("%scancel ignored: agent still sending %s after %ss", self._tab_ctx(), su_type, self.CANCEL_GRACE)
+        self._push_js("__acpCancelIgnored", {"reason": "stillWorking"})
 
     def new_session(self):
         if self._state not in ("ready",):
@@ -1154,6 +1205,7 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
                 return
             if self._cancelled.is_set():
                 logger.debug("%ssession/update suppressed (cancelled)", self._tab_ctx())
+                self._note_ignored_cancel(msg.get("params", {}).get("update", {}).get("sessionUpdate"))
                 return
             update = msg.get("params", {}).get("update", {})
             su_type = update.get("sessionUpdate", "unknown")
@@ -1604,7 +1656,9 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
                 # Push CLI version to frontend badge. Flag whether this version's
                 # release notes are still unseen so the badge can cue "what's new".
                 self._push_cli_version_badge()
-        self._push_js("__acpStateChange", {"state": self._state, "imageCapable": self._image_capable})
+        self._push_js("__acpStateChange", {
+            "state": self._state, "imageCapable": self._image_capable, "steering": self._steering,
+        })
 
     def _push_cli_version_badge(self):
         """Push the kiro-cli version to the frontend badge, flagging unseen notes.
@@ -1668,11 +1722,13 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         update_prefs(mutate)
 
     def _unregister_owned_session(self, sid):
-        """Remove a session from the ownedSessions set in preferences."""
+        """Remove a session from the ownedSessions and pinnedSessions sets in preferences."""
         def mutate(prefs):
             owned = set(prefs.get("ownedSessions", []))
             owned.discard(sid)
             prefs["ownedSessions"] = sorted(owned)
+            if sid in prefs.get("pinnedSessions", []):
+                prefs["pinnedSessions"] = [p for p in prefs["pinnedSessions"] if p != sid]
         update_prefs(mutate)
 
     def _clear_session_id(self):

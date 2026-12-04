@@ -1,7 +1,6 @@
 /* =========================================================================
-   Changelog Dropdown - badge-anchored panel showing kiro-cli release notes.
-   Anchored to the #cli-version badge; mirrors the model-picker dropdown
-   structure and hyperkit token vocabulary - no raw values.
+   Changelog - the CLI release notes list in the settings view's CLI panel,
+   grouped by change type.
    ========================================================================= */
 
 .cli-version-picker {
@@ -35,70 +34,6 @@
 }
 .cli-version.has-new:hover {
   background: var(--live-wash);
-}
-
-/* ---- Dropdown panel - matches .model-picker-dropdown open/close behavior ---- */
-.cli-version-dropdown {
-  /* Surface (bg/border/radius/z-index) comes from .floating-panel-raised.
-     Only positioning, width, and the max-height reveal are specific here. */
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 26rem;
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transform: translateY(-4px);
-  transition: max-height var(--motion-medium) var(--ease),
-              opacity var(--motion-base) var(--ease),
-              transform var(--motion-base) var(--ease);
-}
-.cli-version-dropdown.open {
-  max-height: 32rem;
-  overflow-y: auto;
-  opacity: 1;
-  transform: translateY(0);
-}
-.cli-version-dropdown::-webkit-scrollbar { width: 3px; }
-.cli-version-dropdown::-webkit-scrollbar-track { background: var(--bg-card); }
-.cli-version-dropdown::-webkit-scrollbar-thumb { background: var(--border-strong); }
-
-/* ---- Panel header - matches .model-picker-header ---- */
-.cli-version-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border-hair) solid var(--border);
-  font-size: var(--fs-mono);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.cli-version-header-title { color: var(--text-dim); }
-.cli-version-header-meta {
-  font-size: var(--fs-mono);
-  font-weight: var(--fw-normal);
-  letter-spacing: var(--track-tight);
-  text-transform: none;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---- Update row - shown while a newer release is pending ---- */
-.cli-version-update {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border-hair) solid var(--border);
-}
-.cli-version-update[hidden] { display: none; }
-.cli-version-update-status {
-  font-size: var(--fs-mono);
-  color: var(--text-muted);
 }
 
 /* ---- Entry list container ---- */

@@ -44,7 +44,12 @@ from palette import build_palette_oklch, GRADIENT_MAPS  # noqa: E402 - shared pa
 from acp_pool import ACPClientPool
 from compaction_watch import compact_summary_heads, read_earlier_history, transcript_path
 from sprite_window import sprite_enabled
+import agent_definitions
 import plan_usage
+import session_recap
+import shared_sessions
+import ultracode
+import workflow_live
 
 
 def _image_block_to_data_url(block):
@@ -93,6 +98,14 @@ class HyperagentAPI:
             threading.Thread(
                 target=client.prompt, args=(text, images), daemon=True
             ).start()
+
+    def steer_prompt(self, text, images=None, tab_id=None):
+        """Inject a message into the tab's running turn; returns {"outcome": str or None}."""
+        client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
+        text = (text or "").strip()
+        if not client or not (text or images):
+            return {"outcome": None}
+        return {"outcome": client.steer(text, images)}
 
     def cancel(self, reason=None, tab_id=None):
         client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
@@ -459,33 +472,9 @@ class HyperagentAPI:
             self._acp._window.toggle_fullscreen()
 
     def launch_hypereye(self):
-        """Launch Hypereye as a detached subprocess via its shortcut.
-
-        Launching via the .lnk ensures Windows groups the window with the
-        pinned taskbar shortcut (same AppUserModelID) and shows the correct icon.
-        Falls back to direct pythonw invocation if the shortcut doesn't exist.
-        """
-        import os
-        shortcut = Path(os.environ.get("USERPROFILE", "")) / "Desktop" / "Hypereye.lnk"
-        script = HYPERSPACE_ROOT / ".hypereye" / "hypereye.py"
-
-        try:
-            if shortcut.exists():
-                os.startfile(str(shortcut))
-                logger.info("launch_hypereye: started via shortcut")
-            elif script.exists():
-                subprocess.Popen(
-                    ["pythonw", str(script)],
-                    cwd=str(script.parent),
-                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW,
-                )
-                logger.info("launch_hypereye: started via pythonw (no shortcut)")
-            else:
-                return {"ok": False, "error": "hypereye.py not found"}
-            return {"ok": True}
-        except Exception as e:
-            logger.error("launch_hypereye failed: %s", e)
-            return {"ok": False, "error": str(e)}
+        """Launch HyperEye, or focus it when already running (see run_state.launch)."""
+        import run_state
+        return run_state.launch("hypereye", logger)
 
     def get_status_sprite(self):
         """Whether the status sprite tile is turned on."""
@@ -556,6 +545,34 @@ class HyperagentAPI:
             return False
         logger.info("stop_workflow: task=%s (tab=%s)", str(task_id)[:8], str(tab_id or self._pool._active_tab)[:6])
         return client.stop_async_task(task_id)
+
+    def list_workflow_runs(self, tab_id=None):
+        """Past workflow runs in this workspace's Claude Code project directory, newest first."""
+        client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
+        project_dir = workflow_live.project_dir_for(PORTAL_ROOT, getattr(client, "_session_id", None))
+        runs = workflow_live.list_runs(project_dir)
+        logger.info("list_workflow_runs: %d runs in %s", len(runs), project_dir.name)
+        return runs
+
+    def open_workflow_run(self, run_dir):
+        """A past workflow run as a read-only card payload (no Stop), or None when run_dir is not a run."""
+        path = workflow_live.resolve_run(run_dir)
+        if not path:
+            logger.warning("open_workflow_run: rejected %s", str(run_dir)[:120])
+            return None
+        live = workflow_live.read_run(path)
+        if not live:
+            return None
+        agents = live["agents"]
+        task = {"id": "run:" + path.name, "name": workflow_live.run_name(path) or path.name, "canStop": False,
+                "state": "completed" if agents and all(a["state"] == "done" for a in agents) else "stopped",
+                "usage": {"totalTokens": sum(a.get("tokens") or 0 for a in agents),
+                          "toolUses": sum(a.get("toolCalls") or 0 for a in agents),
+                          "durationMs": max((a.get("durationMs") or 0 for a in agents), default=None)}}
+        for agent in agents:
+            agent["state"] = "done" if agent["state"] == "done" else "stopped"
+        logger.info("open_workflow_run: %s (%d agents)", path.name, len(agents))
+        return dict(ultracode.card_state(task, None, live), readOnly=True)
 
     def set_ultracode(self, on, tab_id=None):
         """Turn ultracode on or off for a tab; False when the backend has no such mode."""
@@ -980,6 +997,7 @@ class HyperagentAPI:
             # override so an explicitly registered session can never be hidden.
             owned = set(prefs.get("ownedSessions", []))
             owned |= set(prefs.get("sessionTitles", {}).keys())
+            owned |= set(prefs.get("pinnedSessions", []))
             active_sid = self._acp._session_id
             sessions = []
             now = datetime.now(timezone.utc)
@@ -1016,15 +1034,14 @@ class HyperagentAPI:
                     "id": sid, "age": age,
                     "title": title, "msgs": f"{msg_count} msgs",
                     "locked": self._is_session_locked(sid),
-                    "_updated": updated,
+                    "updated": updated,
                 })
-            sessions.sort(key=lambda s: s.get("_updated", ""), reverse=True)
-            for s in sessions:
-                del s["_updated"]
+            sessions.sort(key=lambda s: s.get("updated", ""), reverse=True)
             saved_titles = prefs.get("sessionTitles", {})
             for s in sessions:
                 if s["id"] in saved_titles:
                     s["title"] = saved_titles[s["id"]]
+            self._apply_pins(sessions, prefs)
             return {"sessions": sessions, "active": self._acp._session_id}
         except Exception as e:
             logger.error(f"list_sessions error: {e}")
@@ -1072,15 +1089,206 @@ class HyperagentAPI:
                     "title": title, "msgs": "",
                     # A session open in another tab cannot be loaded twice.
                     "locked": sid in open_ids and sid != self._acp._session_id,
-                    "_updated": updated,
+                    "updated": updated,
                 })
             cursor = result.get("nextCursor")
             if not cursor:
                 break
-        sessions.sort(key=lambda s: s.get("_updated", ""), reverse=True)
-        for s in sessions:
-            del s["_updated"]
+        sessions.sort(key=lambda s: s.get("updated", ""), reverse=True)
+        self._apply_pins(sessions, prefs)
         return {"sessions": sessions, "active": self._acp._session_id}
+
+    @staticmethod
+    def _apply_pins(sessions, prefs):
+        """Flag pinned sessions and move them to the top, keeping recency order within each group."""
+        pinned = set(prefs.get("pinnedSessions", []))
+        for s in sessions:
+            s["pinned"] = s["id"] in pinned
+        sessions.sort(key=lambda s: not s["pinned"])
+
+    def pin_session(self, session_id, pinned):
+        """Pin or unpin a saved session; pinned sessions list first in the sidebar."""
+        if not session_id:
+            return False
+        def mutate(prefs, sid=session_id, pinned=bool(pinned)):
+            pins = set(prefs.get("pinnedSessions", []))
+            if pinned:
+                pins.add(sid)
+            else:
+                pins.discard(sid)
+            prefs["pinnedSessions"] = sorted(pins)
+        try:
+            update_prefs(mutate)
+        except Exception as e:
+            logger.error("pin_session error: %s", e)
+            return False
+        logger.info("pin_session: %s pinned=%s", session_id[:8], bool(pinned))
+        return True
+
+    # --- Sidebar views: recap, agents, shared sessions, artifacts ---
+
+    _SIDEBAR_VIEWS = ("sessions", "agents", "workflows", "artifacts")
+    _SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,80}$")
+    CLAUDE_ARTIFACTS_URL = "https://claude.ai/code/artifacts"
+
+    def get_sidebar_view(self):
+        """The sidebar view shown last, so the app reopens on it."""
+        view = read_prefs().get("sidebarView")
+        return view if view in self._SIDEBAR_VIEWS else "sessions"
+
+    def set_sidebar_view(self, view):
+        """Remember the open sidebar view; False for an unknown view."""
+        if view not in self._SIDEBAR_VIEWS:
+            return False
+        try:
+            update_prefs(lambda prefs: prefs.__setitem__("sidebarView", view))
+        except Exception as e:
+            logger.warning("set_sidebar_view failed: %s", e)
+            return False
+        return True
+
+    def _transcript_file(self, session_id):
+        """(path, kind) of a saved session's transcript for the active backend, or (None, None)."""
+        if not isinstance(session_id, str) or not self._SESSION_ID.match(session_id):
+            return None, None
+        if self._backend.lists_sessions_over_acp:
+            return transcript_path(session_id, PORTAL_ROOT), "claude"
+        return SESSIONS_DIR / f"{session_id}.jsonl", "kiro"
+
+    def get_session_recap(self, session_id):
+        """First prompt, last reply, turns, span, branch, and the skills, workflows, and files a session touched."""
+        path, kind = self._transcript_file(session_id)
+        if not path:
+            return None
+        try:
+            recap = session_recap.recap_for(path, kind, PORTAL_ROOT)
+        except Exception as e:
+            logger.warning("get_session_recap %s failed: %s", session_id[:8], e)
+            return None
+        if recap is None:
+            logger.info("get_session_recap: no transcript for %s", session_id[:8])
+        return recap
+
+    def list_session_outputs(self, limit=20):
+        """Files each recent saved session wrote or edited, newest session first; sessions with none are left out."""
+        listing = self.list_sessions()
+        outputs = []
+        for s in (listing.get("sessions") or [])[:max(1, min(int(limit or 20), 50))]:
+            recap = self.get_session_recap(s["id"])
+            if recap and recap["files"]:
+                outputs.append({"id": s["id"], "title": s["title"], "age": s["age"],
+                                "updated": s.get("updated", ""), "files": recap["files"]})
+        logger.info("list_session_outputs: %d sessions with files", len(outputs))
+        return outputs
+
+    def list_agent_definitions(self):
+        """Custom agent definitions from the workspace and user folders, both backends."""
+        found = agent_definitions.list_definitions(PORTAL_ROOT)
+        logger.info("list_agent_definitions: %d found", len(found))
+        return found
+
+    def _dialog(self, kind, **kwargs):
+        import webview
+        window = self._pool._window
+        if window is None:
+            return None
+        result = window.create_file_dialog(kind, **kwargs)
+        # Open dialogs return a sequence; save dialogs a bare string.
+        if isinstance(result, (list, tuple)):
+            result = result[0] if result else None
+        return result or None
+
+    def export_session(self, session_id):
+        """Save a session as a shared session file the Operator picks a place for; {ok, path} or {ok: False, error}."""
+        import getpass
+        import webview
+        path, _ = self._transcript_file(session_id)
+        if not path or not path.exists():
+            return {"ok": False, "error": "No transcript found for this session"}
+        title = read_prefs().get("sessionTitles", {}).get(session_id, "")
+        meta_file = None if self._backend.lists_sessions_over_acp else SESSIONS_DIR / f"{session_id}.json"
+        try:
+            if not title and meta_file and meta_file.exists():
+                title = json.loads(meta_file.read_text(encoding="utf-8")).get("title") or ""
+            share = shared_sessions.build_share(session_id, self._backend.name, title, getpass.getuser(),
+                                                path, meta_file)
+        except (OSError, ValueError) as e:
+            logger.warning("export_session %s failed: %s", session_id[:8], e)
+            return {"ok": False, "error": str(e)}
+        stem = re.sub(r"[^A-Za-z0-9-]+", "-", title or session_id[:8]).strip("-")[:48] or session_id[:8]
+        target = self._dialog(webview.SAVE_DIALOG, save_filename=stem + shared_sessions.FILE_SUFFIX)
+        if not target:
+            return {"ok": False, "cancelled": True}
+        try:
+            Path(target).write_text(json.dumps(share), encoding="utf-8")
+        except OSError as e:
+            logger.warning("export_session write failed: %s", e)
+            return {"ok": False, "error": str(e)}
+        logger.info("export_session: %s -> %s", session_id[:8], target)
+        return {"ok": True, "path": str(target)}
+
+    def import_shared_session(self):
+        """Pick a shared session file and install it for this backend; {ok, sessionId, title, sender} or an error."""
+        import webview
+        source = self._dialog(webview.OPEN_DIALOG, file_types=("Shared session (*.json)", "All files (*.*)"))
+        if not source:
+            return {"ok": False, "cancelled": True}
+        try:
+            share = shared_sessions.parse_share(Path(source).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            logger.warning("import_shared_session: %s rejected: %s", source, e)
+            return {"ok": False, "error": "Not a usable shared session: %s" % e}
+        if share["backend"] != self._backend.name:
+            return {"ok": False, "error": "Shared from %s; switch the agent backend to open it." % share["backend"]}
+        cwd = str(PORTAL_ROOT)
+        try:
+            if self._backend.lists_sessions_over_acp:
+                session_id = shared_sessions.install_claude(share, cwd, lambda sid: transcript_path(sid, PORTAL_ROOT))
+            else:
+                session_id = shared_sessions.install_kiro(share, cwd, SESSIONS_DIR)
+        except OSError as e:
+            logger.error("import_shared_session install failed: %s", e)
+            return {"ok": False, "error": str(e)}
+        entry = {"sessionId": session_id, "title": share.get("title") or "(no title)",
+                 "sender": share.get("sender") or "unknown", "backend": share["backend"],
+                 "exported": share.get("exported") or "",
+                 "imported": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+        def mutate(prefs, entry=entry):
+            shared = [s for s in prefs.get("sharedSessions", []) if s.get("sessionId") != entry["sessionId"]]
+            prefs["sharedSessions"] = [entry] + shared[:49]
+            prefs.setdefault("sessionTitles", {})[entry["sessionId"]] = entry["title"]
+        try:
+            update_prefs(mutate)
+        except Exception as e:
+            logger.warning("import_shared_session: share list not saved: %s", e)
+        logger.info("import_shared_session: %s from %s", session_id[:8], entry["sender"])
+        return dict(entry, ok=True)
+
+    def list_shared_sessions(self):
+        """Shared sessions imported here for the active backend, newest first."""
+        return [s for s in read_prefs().get("sharedSessions", []) if s.get("backend") == self._backend.name]
+
+    def list_claude_artifacts(self):
+        """Whether Claude artifacts can be listed here; when not, the reason and the gallery URL to open."""
+        result = {"available": False, "galleryUrl": self.CLAUDE_ARTIFACTS_URL, "commandAdvertised": False}
+        if not self._backend.lists_sessions_over_acp:
+            result["reason"] = "Claude artifacts belong to a claude.ai account; the Kiro backend has no access to them."
+            return result
+        client = self._rpc_client()
+        if client is None:
+            result["reason"] = "No connected Claude Code tab to ask yet."
+            return result
+        names = {str(c.get("name") or "").lstrip("/").lower() for c in client._commands}
+        result["commandAdvertised"] = "artifacts" in names
+        if result["commandAdvertised"]:
+            result["reason"] = ("The agent offers /artifacts, but it answers in chat rather than as data. "
+                                "Run it in a tab, or open the gallery.")
+        else:
+            result["reason"] = ("The Claude Code connection does not offer /artifacts, and claude.ai has no "
+                                "per-user artifacts API. The gallery lists the artifacts you own.")
+        logger.info("list_claude_artifacts: /artifacts advertised=%s", result["commandAdvertised"])
+        return result
 
     @staticmethod
     def _merge_turn_ends(messages, session_id):

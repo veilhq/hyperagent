@@ -28,13 +28,11 @@ function _haActivityBuildBadge(label) {
   var text = document.createElement('span');
   text.className = 'activity-badge-label';
   text.textContent = label;
-  var dither = document.createElement('span');
-  dither.className = 'activity-dither';
-  dither.appendChild(document.createElement('span'));
-  dither.appendChild(document.createElement('span'));
-  dither.appendChild(document.createElement('span'));
+  var glyph = document.createElement('span');
+  glyph.className = 'glyph-tile activity-glyph';
+  glyph.setAttribute('aria-hidden', 'true');
   el.appendChild(text);
-  el.appendChild(dither);
+  el.appendChild(glyph);
   return el;
 }
 
@@ -341,6 +339,7 @@ window._cliUpdateLatest = '';
 window.__acpCliUpdate = function (data) {
   if (!data || !data.latest) return;
   window._cliUpdateLatest = data.latest;
+  if (window._settingsUpdateSync) window._settingsUpdateSync(data.installed, data.latest);
   var badge = document.getElementById('cli-version');
   if (!badge) return;
   var cli = (window._activeBackendName || 'CLI') + ' CLI';

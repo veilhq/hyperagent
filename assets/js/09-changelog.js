@@ -180,11 +180,14 @@
     var status = document.getElementById("cli-version-update-status");
     var btn = document.getElementById("cli-version-update-btn");
     if (!row) return;
+    var sync = window._settingsUpdateSync || function () {};
     if (!state || !state.candidate) {
       row.hidden = true;
+      sync(null, null);
       return;
     }
     row.hidden = false;
+    sync(state.runtime || state.active, state.candidateRuntime || state.candidate);
     var test = state.test;
     var versions = "v" + (state.runtime || state.active) + " → v" + (state.candidateRuntime || state.candidate);
     if (test && test.ok) {
@@ -231,6 +234,7 @@
         releaseBusy = false;
         if (!result || !result.ok) return fail("Install failed: " + ((result && result.error) || "unknown error"));
         window._cliUpdateLatest = "";
+        if (window._settingsUpdateSync) window._settingsUpdateSync(null, null);
         var shown = result.runtime || result.version;
         if (window.__acpCliVersion) window.__acpCliVersion({ version: shown, isNew: false });
         status.textContent = "Installed v" + shown + ". Reconnect tabs to use it.";
@@ -255,6 +259,15 @@
       }
       syncUpdateRow();
     }).catch(function (err) { fail("Test failed: " + err); });
+  };
+
+  // Shows the update row and release notes in the settings view; seeing them acknowledges the cue.
+  window._changelogRefresh = function () {
+    if (!window._kiroCliVersion) return;
+    var badge = document.getElementById("cli-version");
+    if (badge) badge.classList.remove("has-new");
+    syncUpdateRow();
+    loadChangelog();
   };
 
   window.toggleChangelog = function (e) {

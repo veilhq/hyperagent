@@ -53,6 +53,13 @@
   transition: opacity var(--motion-fast) var(--ease);
 }
 .msg:hover .msg-time { opacity: 0.6; }
+/* Marks a user message injected into a running turn. */
+.msg-steer-tag {
+  font-size: var(--fs-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--track-label);
+  color: var(--text-dim);
+}
 
 /* ---- Inline images (attached to a user message) ---- */
 .msg-images {
@@ -449,12 +456,11 @@
 
 
 /* ==================================================================
-   Thought stream (WI-114) - extended-thinking reasoning surface
+   Thought stream - extended-thinking reasoning surface
    ==================================================================
    agent_thought_chunk events accumulate in a collapsed-by-default bar
-   under the Agent nameplate. A Bayer-dither indicator (shared HvNoiseField
-   module) animates only while chunks are actively arriving; goes static
-   under reduce-motion. Bespoke styles instead of composing .content-section-quiet - the surface is too small for a section-rail treatment and needs its
+   under the Agent nameplate. A glyph-tile indicator cycles only while
+   chunks are actively arriving; goes static under reduce-motion. Bespoke styles instead of composing .content-section-quiet - the surface is too small for a section-rail treatment and needs its
    own inline silhouette (follows the .ha-cluster-chip precedent from WI-113
    for intentional local overrides on tiny chrome).
    ================================================================== */
@@ -488,60 +494,18 @@
   transition: color var(--motion-fast) var(--ease);
 }
 .msg-thought-bar:hover { color: var(--text-muted); }
-.msg-thought-bar:hover .msg-thought-dither { opacity: 0.7; }
 
-/* Grid activity indicator - a 3x3 grid of accent cells. When the stream is
-   active, cells pulse in a clockwise chase around the perimeter, tracing
-   circular motion within a grid silhouette. Center cell stays empty. Pure
-   CSS animation - no WebGL, no JS lifecycle. The reduce-motion catch-all
-   in zz-accessibility.css halts the pulse automatically. Grid geometry
-   drives everything - no border-radius, no smooth easing on the chase,
-   preserving the brutalist pixel feel. */
-.msg-thought-dither {
-  --cell: 3px;
-  --gap: 1px;
-  display: grid;
-  grid-template-columns: repeat(3, var(--cell));
-  grid-template-rows: repeat(3, var(--cell));
-  gap: var(--gap);
-  width: calc(3 * var(--cell) + 2 * var(--gap));
-  height: calc(3 * var(--cell) + 2 * var(--gap));
-  flex-shrink: 0;
-}
-.msg-thought-dither > span {
-  background: var(--live);
-  opacity: 0.2;
+/* Glyph-tile activity indicator: dim idle hatch, cycling while the stream is
+   active. Composes the HyperKit .glyph-tile and its state presets. */
+.msg-thought-glyph {
+  --glyph-tile-ink: 0.3;
   transition: opacity var(--motion-fast) var(--ease);
 }
-/* Center cell: never lit - keeps the ring silhouette clean */
-.msg-thought-dither > span:nth-child(5) {
-  opacity: 0;
-}
-
-/* Active state - perimeter chase.
-   DOM order is row-major (1..9). Clockwise perimeter starting from top-left
-   is 1 -> 2 -> 3 -> 6 -> 9 -> 8 -> 7 -> 4. Each cell gets an animation-delay
-   spaced 1/8 of the cycle so brightness sweeps around the ring. */
-.msg-thought[data-active="true"] .msg-thought-dither > span {
-  animation: msg-thought-cell-pulse var(--period-blink) linear infinite; /* off-scale: 1s perimeter chase cycle, delays are 1/8 divisions */
-}
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(1) { animation-delay: 0s; }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(2) { animation-delay: calc(var(--period-blink) * 1 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(3) { animation-delay: calc(var(--period-blink) * 2 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(6) { animation-delay: calc(var(--period-blink) * 3 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(9) { animation-delay: calc(var(--period-blink) * 4 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(8) { animation-delay: calc(var(--period-blink) * 5 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(7) { animation-delay: calc(var(--period-blink) * 6 / 8); }
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(4) { animation-delay: calc(var(--period-blink) * 7 / 8); }
-/* Center cell stays dark even when active */
-.msg-thought[data-active="true"] .msg-thought-dither > span:nth-child(5) {
-  animation: none;
-}
-
-@keyframes msg-thought-cell-pulse {
-  0%, 100% { opacity: 0.2; }
-  10%      { opacity: 1; }
-  25%      { opacity: 0.2; }
+.msg-thought-bar:hover .msg-thought-glyph { --glyph-tile-ink: 0.7; }
+.msg-thought[data-active="true"] .msg-thought-glyph {
+  --glyph-tile-mark: var(--glyph-mark-hatch-2);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: glyph-tile-cycle;
 }
 
 /* Marker label - reads "thought" in the chip type register */

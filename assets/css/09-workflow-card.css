@@ -36,6 +36,12 @@
 }
 .workflow-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); }
 .workflow-card-state { color: var(--text-muted); }
+.workflow-card-state[hidden] { display: none; }
+.workflow-card-counts { display: flex; gap: var(--space-1); flex-shrink: 0; }
+.workflow-card-counts:empty { display: none; }
+.workflow-card-count { gap: var(--space-1); }
+.workflow-card-count[data-tone="running"] { color: var(--live); }
+.workflow-card-count[data-tone="blocked"] { color: var(--warning); }
 .workflow-card[data-state="running"] .workflow-card-state,
 .workflow-card[data-state="stopping"] .workflow-card-state { color: var(--live); }
 .workflow-card[data-state="completed"] .workflow-card-state { color: var(--success); }
@@ -69,9 +75,32 @@
 }
 .workflow-card-agent { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-mono); color: var(--text); }
 .workflow-card-agent[data-state="done"] { color: var(--text-muted); }
-.workflow-card-agent-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-card-agent-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-sm);
+}
 .workflow-card-agent-tokens { color: var(--text-dim); }
 .workflow-card-actions { display: flex; justify-content: flex-end; }
+.workflow-runs-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--track-label);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.workflow-runs-link:hover { color: var(--interactive); }
 .workflow-card-result {
   margin: 0;
   padding: var(--space-2);

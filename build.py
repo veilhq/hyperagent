@@ -32,7 +32,7 @@ sys.path.insert(0, str(HYPERKIT_DIR / "python"))
 from hyperkit_css import hyperkit_css  # noqa: E402
 from design_lint import report as report_design_lint  # noqa: E402
 
-HYPERKIT_JS_MODULES = ["utils.js", "noise-field.js", "greeting.js", "cursor-trail.js", "toast.js", "tooltip.js", "disclosure.js", "collapsible.js", "tabs.js", "cursor-box.js", "viz.js"]
+HYPERKIT_JS_MODULES = ["utils.js", "noise-field.js", "greeting.js", "cursor-trail.js", "toast.js", "tooltip.js", "disclosure.js", "collapsible.js", "tabs.js", "cursor-box.js", "viz.js", "switch.js"]
 
 
 def concat_files(pattern):

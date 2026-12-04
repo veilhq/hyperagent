@@ -135,6 +135,31 @@ function _trackSkill(name, desc) {
   if (!activeSkills[name]) activeSkills[name] = { name: name, desc: desc };
 }
 
+// Lucide box, the skill glyph Hypervisor's skills map uses by default.
+var SKILL_CARD_ICON = '<svg class="skill-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>';
+
+// Transcript card for a loaded skill: glyph, mono name, full prose description. Shared by live and replay.
+function skillCardEl(name, desc) {
+  var card = document.createElement('div');
+  card.className = 'skill-card';
+  card.setAttribute('data-testid', 'skill-card');
+  card.innerHTML = SKILL_CARD_ICON;
+  var text = document.createElement('div');
+  text.className = 'skill-card-text';
+  var nameEl = document.createElement('span');
+  nameEl.className = 'skill-card-name';
+  nameEl.textContent = String(name || 'unknown');
+  text.appendChild(nameEl);
+  if (desc) {
+    var descEl = document.createElement('p');
+    descEl.className = 'skill-card-desc';
+    descEl.textContent = String(desc);
+    text.appendChild(descEl);
+  }
+  card.appendChild(text);
+  return card;
+}
+
 window.__acpSkillActivation = function(data) {
   var name = data.name || 'unknown';
   var desc = data.description || '';
@@ -144,11 +169,7 @@ window.__acpSkillActivation = function(data) {
   _trackSkill(name, desc);
 
   // Inline skill card in message stream (per-tab DOM, safe to always render)
-  var card = document.createElement('div');
-  card.className = 'skill-card';
-  card.innerHTML = '<span class="skill-card-name">&#9670; ' + HvUtils.escapeHtml(String(name)) + '</span>'
-    + (desc ? '<span class="skill-card-desc">' + HvUtils.escapeHtml(String(desc)) + '</span>' : '');
-  msgs.appendChild(card);
+  msgs.appendChild(skillCardEl(name, desc));
   scrollBottom();
 };
 
@@ -198,7 +219,7 @@ window.__acpUpdate = function(update) {
 
     case 'agent_thought_chunk':
       // Extended-thinking reasoning stream. Rendered in a collapsed-by-default
-      // container above the visible message, with a dither activity indicator
+      // container above the visible message, with a glyph-tile activity indicator
       // that animates only while chunks are actively arriving.
       var tiT = document.getElementById('typing-indicator');
       if (tiT) tiT.remove();
@@ -719,11 +740,7 @@ window.__acpSessionLoaded = function(data) {
           }
         } else if (m.role === 'skill') {
           // Render skill activation card + track for the topbar chip
-          var sCard = document.createElement('div');
-          sCard.className = 'skill-card';
-          sCard.innerHTML = '<span class="skill-card-name">&#9670; ' + HvUtils.escapeHtml(String(m.name)) + '</span>'
-            + (m.description ? '<span class="skill-card-desc">' + HvUtils.escapeHtml(String(m.description)) + '</span>' : '');
-          msgs.appendChild(sCard);
+          msgs.appendChild(skillCardEl(m.name, m.description || ''));
           _trackSkill(m.name, m.description || '');
           if (!isBackground) window._syncSkillsToActiveTab();
           idx++;

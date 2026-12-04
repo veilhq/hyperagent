@@ -38,6 +38,7 @@ _build_notice = build_or_warn(Path(__file__).parent, "Hyperagent")
 from generated_html import HTML, SPRITE_HTML
 HTML = with_notice(HTML, _build_notice)
 from window_chrome import apply_window_chrome
+import run_state
 
 
 # ---------------------------------------------------------------------------
@@ -302,11 +303,7 @@ def _stop_mcp_service():
 # ---------------------------------------------------------------------------
 
 def main():
-    # Set a unique AppUserModelID so Windows treats this as a distinct taskbar
-    # entry, separate from Hypervisor and other pythonw-hosted ecosystem apps.
-    import ctypes
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Hyper.Hyperagent")
-
+    run_state.set_app_id("hyperagent")
     logger.info("main() starting")
 
     # Clean up empty sessions (0 messages) left over from scratch session protocol.
@@ -388,6 +385,7 @@ def main():
         background_color='#000000',
     )
     window.events.closing += sprite.close
+    run_state.register("hyperagent", window, logger)
 
     def on_start():
         time.sleep(1)
