@@ -19,7 +19,6 @@ from pathlib import Path
 
 from helpers import (
     HYPERSPACE_ROOT,
-    HYPERVISOR_DIR,
     PORTAL_ROOT,
     PREFS_FILE,
     SESSIONS_DIR,
@@ -40,7 +39,8 @@ from helpers import (
     read_prefs,
 )
 from backends import get_backend
-from palette import build_palette_oklch, default_palette, resolve_theme_choice, GRADIENT_MAPS  # noqa: E402 - shared palette math + preset data from hyperkit
+import visor_service
+import theme_prefs  # noqa: E402 - the shared ecosystem theme from hyperkit
 from acp_pool import ACPClientPool
 from compaction_watch import compact_summary_heads, read_earlier_history, transcript_path
 from sprite_window import sprite_enabled
@@ -900,56 +900,12 @@ class HyperagentAPI:
         return results
 
     def semantic_search(self, query, top_k=5):
-        """Search hyperspace by meaning - direct call to the RAG engine."""
-        try:
-            import sys
-            hypervisor_dir = str(HYPERSPACE_ROOT / ".hypervisor")
-            if hypervisor_dir not in sys.path:
-                sys.path.insert(0, hypervisor_dir)
-            from hv_mcp.rag import get_rag
-            rag = get_rag()
-            rag.reindex_changed()
-            return rag.search(query=query, top_k=top_k)
-        except Exception as e:
-            logger.error("semantic_search bridge failed: %s", e)
-            return []
+        """Search hyperspace by meaning through Neuevisor's index service."""
+        return visor_service.search(query, top_k)
 
     def get_accent(self):
-        """Read theme from hypervisor's preferences.json and return full palette."""
-        prefs_file = HYPERVISOR_DIR / "preferences.json"
-        try:
-            data = json.loads(prefs_file.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-        try:
-            light_mode = data.get("hypervisor-light-mode", "0") == "1"
-            theme_mode, gradient_map = resolve_theme_choice(data)
-
-            if theme_mode == "preset" and gradient_map:
-                preset = GRADIENT_MAPS.get(gradient_map)
-                if not preset:
-                    preset = data.get("userGradientMaps", {}).get(gradient_map)
-                if preset:
-                    return {
-                        "accent": preset["accent"],
-                        "warm": preset["warm"],
-                        "cool": preset["cool"],
-                        "comp": preset["comp"],
-                        "semantics": preset.get("semantics"),
-                        "ramp": preset.get("ramp"),
-                        "mode": "preset",
-                        "gradientMap": gradient_map,
-                        "lightMode": light_mode,
-                    }
-
-            accent = data.get("hypervisor-accent") or default_palette()["accent"]
-            mode = data.get("hypervisor-palette-mode", "split")
-        except Exception:
-            accent, mode, light_mode = default_palette()["accent"], "split", False
-        palette = build_palette_oklch(accent, mode)
-        palette["mode"] = "custom"
-        palette["lightMode"] = light_mode
-        return palette
+        """Return the full palette of the shared ecosystem theme."""
+        return theme_prefs.read_palette()
 
     def get_steering(self):
         """Scan .kiro/steering/ and return list of files with their inclusion mode."""

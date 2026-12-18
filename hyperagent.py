@@ -12,14 +12,13 @@ Usage:
 import json
 import os
 import shutil
-import threading
+import subprocess
 import time
 from pathlib import Path
 
 import webview
 
 from helpers import (
-    HYPERVISOR_DIR,
     ICON_FILE,
     PREFS_FILE,
     PORTAL_ROOT,
@@ -39,43 +38,25 @@ from generated_html import HTML, SPRITE_HTML
 HTML = with_notice(HTML, _build_notice)
 from window_chrome import apply_window_chrome
 import run_state
+import visor_service
 
 
 # ---------------------------------------------------------------------------
-# Theme file watcher
+# Theme watcher
 # ---------------------------------------------------------------------------
 
 def _start_theme_watcher(window, api, sprite=None):
-    """Poll preferences.json for changes and push palette updates to frontend and the status sprite."""
-    prefs_file = HYPERVISOR_DIR / "preferences.json"
-    last_mtime = prefs_file.stat().st_mtime if prefs_file.exists() else 0
+    """Push shared theme changes to the frontend, the status sprite and the light-mode class."""
+    import theme_prefs
 
-    def _watch():
-        nonlocal last_mtime
-        while True:
-            time.sleep(2)
-            try:
-                if not prefs_file.exists():
-                    continue
-                mtime = prefs_file.stat().st_mtime
-                if mtime != last_mtime:
-                    last_mtime = mtime
-                    palette = api.get_accent()
-                    payload = json.dumps(palette).replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
-                    window.evaluate_js(f"if(window.applyAccent)window.applyAccent(JSON.parse(`{payload}`))")
-                    if sprite:
-                        sprite.push_accent(palette)
-                    # Sync light mode class across ecosystem
-                    data = json.loads(prefs_file.read_text(encoding="utf-8"))
-                    light = data.get("hypervisor-light-mode", "0")
-                    if light == "1":
-                        window.evaluate_js("document.documentElement.classList.add('a11y-bw-theme')")
-                    else:
-                        window.evaluate_js("document.documentElement.classList.remove('a11y-bw-theme')")
-            except Exception:
-                pass
+    def _push(palette):
+        window.evaluate_js(theme_prefs.apply_js(palette))
+        if sprite:
+            sprite.push_accent(palette)
+        verb = "add" if palette.get("lightMode") else "remove"
+        window.evaluate_js("document.documentElement.classList.%s('a11y-bw-theme')" % verb)
 
-    threading.Thread(target=_watch, daemon=True).start()
+    theme_prefs.watch(_push)
 
 
 # ---------------------------------------------------------------------------
@@ -167,135 +148,6 @@ def _get_parent_pid(pid):
     except Exception:
         pass
     return None
-
-
-# ---------------------------------------------------------------------------
-# MCP Service Fallback - launch the shared HTTP MCP server if Hypervisor
-# hasn't already started it. Whichever app starts first owns the process.
-# ---------------------------------------------------------------------------
-
-import subprocess as _subprocess
-import sys as _sys
-
-_MCP_SERVER_SCRIPT = HYPERVISOR_DIR / "mcp-server.py"
-_MCP_LOCK_FILE = HYPERVISOR_DIR / ".mcp_service_running"
-_mcp_service_proc: _subprocess.Popen | None = None
-
-
-def _ensure_mcp_service():
-    """Launch the shared MCP HTTP service if not already running.
-
-    Checks three signals in order:
-    1. Lock file with a live PID → service is running, attach.
-    2. Port 8321 accepting connections → another instance is mid-startup
-       (lock not yet written). Wait for the lock to appear rather than
-       spawning a guaranteed-loser duplicate.
-    3. Neither → launch a new instance.
-    """
-    global _mcp_service_proc
-
-    if _MCP_LOCK_FILE.exists():
-        try:
-            import ctypes
-            lines = _MCP_LOCK_FILE.read_text(encoding="utf-8").strip().split("\n")
-            pid = int(lines[0])
-            kernel32 = ctypes.windll.kernel32
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-            if handle:
-                kernel32.CloseHandle(handle)
-                logger.info("MCP service already running (PID %d), skipping launch", pid)
-                return
-            _MCP_LOCK_FILE.unlink(missing_ok=True)
-        except (ValueError, OSError, IndexError):
-            _MCP_LOCK_FILE.unlink(missing_ok=True)
-
-    # Port probe: if 8321 is already accepting connections, another instance
-    # is in its import/startup window and hasn't written the lock yet.
-    # Wait for the lock rather than spawning a doomed duplicate.
-    import socket as _socket
-    try:
-        _probe = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-        _probe.settimeout(0.3)
-        _probe.connect(("127.0.0.1", 8321))
-        _probe.close()
-        logger.info(
-            "port 8321 is open but no lock file - another instance is starting, "
-            "waiting for lock"
-        )
-        for _wait in range(20):  # up to 10 seconds
-            time.sleep(0.5)
-            if _MCP_LOCK_FILE.exists():
-                try:
-                    lines = _MCP_LOCK_FILE.read_text(encoding="utf-8").strip().split("\n")
-                    pid = int(lines[0])
-                    logger.info(
-                        "lock appeared (PID %d) - attaching to existing service", pid
-                    )
-                    return
-                except (ValueError, OSError, IndexError):
-                    pass
-        # Lock never appeared - stray process on port, cannot safely launch
-        logger.warning(
-            "port 8321 held by unknown process with no lock file - "
-            "skipping launch to avoid conflict"
-        )
-        return
-    except (OSError, ConnectionRefusedError):
-        pass  # port free - proceed to launch
-
-    # Launch - NOT detached, so it dies when Hyperagent exits
-    logger.info("launching MCP HTTP service (fallback - Hypervisor not running)")
-    _mcp_service_proc = _subprocess.Popen(
-        [_sys.executable, str(_MCP_SERVER_SCRIPT), "--http"],
-        cwd=str(_MCP_SERVER_SCRIPT.parent),
-        stdout=_subprocess.DEVNULL,
-        stderr=_subprocess.DEVNULL,
-        stdin=_subprocess.DEVNULL,
-    )
-    logger.info("MCP service launched (PID %d)", _mcp_service_proc.pid)
-
-    # Wait for the service to become ready (port accepting connections)
-    for _ in range(20):  # up to 10 seconds
-        time.sleep(0.5)
-        if _mcp_service_proc.poll() is not None:
-            logger.error(
-                "MCP service exited during startup (code %d). "
-                "Hypervisor tools will be unavailable.",
-                _mcp_service_proc.returncode,
-            )
-            _mcp_service_proc = None
-            return
-        try:
-            sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-            sock.settimeout(0.3)
-            sock.connect(("127.0.0.1", 8321))
-            sock.close()
-            logger.info("MCP service ready (port 8321 accepting connections)")
-            return
-        except (OSError, ConnectionRefusedError):
-            pass
-
-    logger.warning(
-        "MCP service did not become ready within 10s. "
-        "Tools might be temporarily unavailable."
-    )
-
-
-def _stop_mcp_service():
-    """Terminate the MCP service subprocess if we own it."""
-    global _mcp_service_proc
-    if _mcp_service_proc is not None:
-        logger.info("stopping MCP service (PID %d)", _mcp_service_proc.pid)
-        try:
-            _mcp_service_proc.terminate()
-            _mcp_service_proc.wait(timeout=5)
-        except (_subprocess.TimeoutExpired, OSError):
-            try:
-                _mcp_service_proc.kill()
-            except OSError:
-                pass
-        _mcp_service_proc = None
 
 
 # ---------------------------------------------------------------------------
@@ -392,8 +244,8 @@ def main():
         apply_window_chrome("Hyperagent", ICON_FILE, logger)
         pool.set_window(window)
         logger.info("on_start: window ready, connecting protocol")
-        # Ensure shared MCP service is available before connecting tabs
-        _ensure_mcp_service()
+        # The visor MCP endpoint must answer before tabs connect, or their tools load empty
+        visor_service.ensure_running()
         pool.connect_tab(initial_tab)
         _start_theme_watcher(window, api, sprite)
         if sprite_enabled():
@@ -402,16 +254,15 @@ def main():
     webview.start(on_start, icon=icon_path, debug=False)
     pool.save_tab_state()
     pool.stop_all()
-    _stop_mcp_service()
 
     # A backend switch from the UI closes the window and asks for a relaunch;
     # the new process resolves the backend from preferences.json.
     if getattr(api, "restart_requested", False):
         logger.info("relaunching Hyperagent")
-        _subprocess.Popen(
-            [_sys.executable, str(Path(__file__).resolve())],
+        subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve())],
             cwd=str(Path(__file__).resolve().parent),
-            creationflags=_subprocess.DETACHED_PROCESS | _subprocess.CREATE_NEW_PROCESS_GROUP,
+            creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
             close_fds=True,
         )
 
