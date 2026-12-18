@@ -36,6 +36,9 @@ def check_reduce():
     expect("no tabs ready sleeps", reduce_status(["stopped", "starting"], [None], [], now)["closed"], True)
     expect("any prompting tab is busy", reduce_status(["ready", "prompting"], [None, None], [], now)["busy"], True)
     expect("ready tab is awake", reduce_status(["ready"], [None], [], now)["closed"], False)
+    expect("a starting tab with none ready is starting", reduce_status(["stopped", "starting"], [None], [], now)["starting"], True)
+    expect("a ready tab ends starting", reduce_status(["ready", "starting"], [None], [], now)["starting"], False)
+    expect("stopped tabs are not starting", reduce_status(["stopped"], [None], [], now)["starting"], False)
     expect("error age from newest error", reduce_status(["ready", "ready"], [now - 90, now - 5], [], now)["error_age"], 5.0)
     expect("old errors drop off", reduce_status(["ready"], [now - 700], [], now)["error_age"], None)
     expect("crashed tab without an error stamp beacons", reduce_status(["crashed"], [None], [], now)["error_age"], 30.0)
@@ -46,6 +49,7 @@ def check_reduce():
     expect("success age from newest clean finish", reduce_status(["ready", "ready"], [None, None], [], now, success_times=[now - 4, now - 2])["success_age"], 2.0)
     expect("success fades after a few seconds", reduce_status(["ready"], [None], [], now, success_times=[now - 30])["success_age"], None)
     expect("tiles is a sprite style", normalize_style("tiles"), "tiles")
+    expect("chase is a sprite style", normalize_style("chase"), "chase")
     expect("unknown sprite style falls back to lines", normalize_style("blobs"), "lines")
     expect("missing sprite style falls back to lines", normalize_style(None), "lines")
 
@@ -85,7 +89,8 @@ window.__calls = [];
 window.pywebview = { api: {
   get_status: function () { return Promise.resolve(window.__status); },
   get_accent: function () { return Promise.resolve({ accent: '#ff00ff', lightMode: false,
-    semantics: { success: '#00ff00', warning: '#ffff00', error: '#ff0000' } }); },
+    semantics: { success: '#00ff00', warning: '#ffff00', error: '#ff0000' },
+    ramp: ['#000008', '#000010', '#000020', '#000030', '#000040'] }); },
   get_style: function () { return Promise.resolve({ style: '__STYLE__' }); },
   get_bounds: function () { return Promise.resolve({ x: 0, y: 0, w: 176, h: 176 }); },
   begin_drag: function () { return Promise.resolve(); },
@@ -110,9 +115,10 @@ SCRIPT = """
     ['done', at({ success_age: 1, rate: 1 }), [0, 255, 0]],
     ['needs input', at({ busy: true, waiting: true }), [255, 255, 0]],
     ['error 4s', at({ busy: true, waiting: true, error_age: 4 }), [255, 0, 0]],
-    ['error 90s', at({ error_age: 90 }), [255, 0, 0]]
+    ['error 90s', at({ error_age: 90 }), [255, 0, 0]],
+    ['starting', at({ closed: true, starting: true }), [255, 0, 255]]
   ];
-  var result = { labels: [], flash: [], lit: [], stray: [] };
+  var result = { labels: [], flash: [], lit: [], stray: [], rampSeen: false };
   var TINTS = [[255, 0, 255], [0, 255, 0], [255, 255, 0], [255, 0, 0]];
   function sample(rgb) {
     var canvas = document.getElementById('matrix');
@@ -121,6 +127,8 @@ SCRIPT = """
     for (var i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) continue;
       lit++;
+      // The first lit ramp stop: a faded trail cell on the magnitude ramp.
+      if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 16) result.rampSeen = true;
       TINTS.forEach(function (tint) {
         if (data[i] !== tint[0] || data[i + 1] !== tint[1] || data[i + 2] !== tint[2]) return;
         if (rgb && tint === rgb) found = true;
@@ -147,8 +155,10 @@ SCRIPT = """
     setTimeout(function () { result.labels.push(document.getElementById('label').textContent); }, 500 + index * 4000 + 3800);
   });
   setTimeout(function () {
-    window.applySpriteTheme({ accent: '#ff00ff', lightMode: true });
     var root = document.documentElement;
+    result.rampApplied = root.style.getPropertyValue('--ramp-4') === '#000040';
+    window.applySpriteTheme({ accent: '#ff00ff', lightMode: true });
+    result.lightDropsRamp = root.style.getPropertyValue('--ramp-4') === '';
     result.lightClass = root.classList.contains('a11y-bw-theme');
     result.lightDropsAccent = root.style.getPropertyValue('--accent') === '';
     result.tileRegion = window.__calls.some(function (call) { return /^tile [1-9]/.test(call); });
@@ -184,16 +194,19 @@ def check_page(style):
         FAILURES.append("page")
         return
     result = json.loads(match.group(1).replace("&quot;", '"').replace("&amp;", "&"))
-    expect("stage labels", result["labels"], ["sleep", "idle", "live 3/m", "busy", "done", "needs input", "error 4s", "error 90s"])
-    expect("cells are lit in every stage", result["lit"], [True] * 8)
+    expect("stage labels", result["labels"], ["sleep", "idle", "live 3/m", "busy", "done", "needs input", "error 4s", "error 90s", "starting"])
+    expect("cells are lit in every stage", result["lit"], [True] * 9)
     expect("busy flashes in the live color", result["flash"][3], True)
     expect("success pulses in the success color", result["flash"][4], True)
     expect("waiting pulses in the warning color", result["flash"][5], True)
-    expect("errors pulse in the error color", result["flash"][6:], [True, True])
-    expect("no stage shows another stage's color", result["stray"], [False] * 8)
+    expect("errors pulse in the error color", result["flash"][6:8], [True, True])
+    expect("no stage shows another stage's color", result["stray"], [False] * 9)
     expect("light mode applies the bw theme", result["lightClass"], True)
     expect("light mode drops the inline accent", result["lightDropsAccent"], True)
     expect("tile region follows the corner radius", result["tileRegion"], True)
+    expect("a preset's ramp stops apply", result["rampApplied"], True)
+    expect("light mode drops the ramp stops", result["lightDropsRamp"], True)
+    expect("only chase trails climb the ramp", result["rampSeen"], style == "chase")
 
 
 def main():
@@ -201,6 +214,7 @@ def main():
     check_stamps()
     check_page("lines")
     check_page("tiles")
+    check_page("chase")
     if FAILURES:
         print("FAIL:", ", ".join(FAILURES))
         sys.exit(1)

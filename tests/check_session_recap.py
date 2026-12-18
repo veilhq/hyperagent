@@ -86,7 +86,8 @@ def main():
     ws, home = tmp / "ws", tmp / "home"
     (ws / ".claude" / "agents").mkdir(parents=True)
     (ws / ".claude" / "agents" / "reviewer.md").write_text(
-        "---\nname: reviewer\ndescription: Reviews diffs\nmodel: sonnet\ntools: Read, Grep\n---\nBody", encoding="utf-8")
+        "---\nname: reviewer\ndescription: Reviews diffs\nmodel: sonnet\ntools: Read, Grep\n"
+        "disallowedTools: Edit, Write\nskills:\n  - pr-review\n---\nBody", encoding="utf-8")
     (home / ".claude" / "agents").mkdir(parents=True)
     (home / ".claude" / "agents" / "scout.md").write_text(
         "---\nname: scout\ndescription: Finds files\ntools:\n  - Glob\n  - Grep\n---\n", encoding="utf-8")
@@ -97,7 +98,9 @@ def main():
     assert [(d["name"], d["scope"], d["backend"]) for d in found] == [
         ("reviewer", "workspace", "claude-code"), ("scout", "user", "claude-code"), ("hyperspace", "workspace", "kiro")]
     assert found[0]["tools"] == ["Read", "Grep"] and found[0]["model"] == "sonnet"
+    assert found[0]["disallowed"] == ["Edit", "Write"] and found[0]["skills"] == ["pr-review"]
     assert found[1]["tools"] == ["Glob", "Grep"] and found[1]["model"] == "inherit"
+    assert found[1]["disallowed"] == [] and found[1]["skills"] == []
 
     # Shared sessions: export wraps, parse validates, install rewrites cwd and dodges id clashes.
     share = shared_sessions.build_share("abc-123", "claude-code", "Nav work", "sender", claude)

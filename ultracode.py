@@ -12,6 +12,8 @@ AGENT_CAP_RANGE = (1, 50)
 THRESHOLD_RANGE = (10, 100)
 # Plan-usage readings older than this are not trusted by the guard.
 USAGE_MAX_AGE = 3600
+# Hyperagent stops a run only once its output spend passes the budget by this factor.
+STOP_MARGIN = 1.25
 # Safety ceiling on the workflow result sent to the page; the full-view overlay shows everything under it.
 RESULT_MAX_CHARS = 300000
 
@@ -63,10 +65,24 @@ def guard_message(threshold, readings):
     return "%s usage is %.0f%%, at or above your %d%% guard" % (label, pct, threshold)
 
 
-def breach_message(limits, total_tokens, agent_count):
-    """Why a running workflow must be stopped ("token spend 160k passed the 150k budget"), or None while within limits."""
-    if isinstance(total_tokens, (int, float)) and total_tokens >= limits["budget"]:
-        return "token spend %dk reached the %dk budget" % (round(total_tokens / 1000), round(limits["budget"] / 1000))
+def live_spend(live):
+    """(output tokens, agents started) summed from a run's live transcripts, or (None, None) before any agent starts."""
+    if not live or not live.get("agents"):
+        return None, None
+    agents = live["agents"]
+    return sum(agent.get("outTokens") or 0 for agent in agents), len(agents)
+
+
+def breach_message(limits, agent_count, output_tokens=None, context_tokens=None):
+    """Why a running workflow must be stopped, or None while within limits. Output spend, which the +Nk target
+    also counts, may run STOP_MARGIN past the budget so the run's own target winds it down first; summed agent
+    context is the fallback when no transcript has been read, checked against the plain budget."""
+    budget = limits["budget"]
+    if isinstance(output_tokens, (int, float)):
+        if output_tokens >= budget * STOP_MARGIN:
+            return "output spend %dk passed the %dk budget" % (round(output_tokens / 1000), round(budget / 1000))
+    elif isinstance(context_tokens, (int, float)) and context_tokens >= budget:
+        return "agent context %dk reached the %dk budget" % (round(context_tokens / 1000), round(budget / 1000))
     if isinstance(agent_count, int) and agent_count > limits["agentCap"]:
         return "%d agents passed the cap of %d" % (agent_count, limits["agentCap"])
     return None
@@ -130,6 +146,7 @@ def card_state(task, output, live=None):
     if live and live["agents"] and (task.get("state") not in TERMINAL_STATES or not agents):
         agents, phases = live["agents"], live["phases"] or phases
     result = (output or {}).get("result")
+    spend, _ = live_spend(live)
     return {
         "id": task.get("id"),
         "runId": live.get("runId") if live else None,
@@ -140,6 +157,7 @@ def card_state(task, output, live=None):
         "canStop": bool(task.get("canStop")),
         "lastTool": task.get("lastToolName"),
         "tokens": usage.get("totalTokens"),
+        "spend": spend,
         "toolUses": usage.get("toolUses"),
         "durationMs": usage.get("durationMs"),
         "limits": task.get("limits"),
@@ -181,6 +199,7 @@ def run_record(task, readings_after, ended_at):
         "state": task.get("state"),
         "stoppedBy": task.get("stopRequested"),
         "tokens": usage.get("totalTokens"),
+        "outTokens": task.get("outTokens"),
         "toolUses": usage.get("toolUses"),
         "durationMs": usage.get("durationMs"),
         "agents": read_agent_count(task["outputFilePath"]) if task.get("outputFilePath") else None,
@@ -212,9 +231,12 @@ def build_preamble(settings):
     """Prompt text that frames the run as cost-limited, replacing ultracode's "cost is no constraint" stance."""
     return (
         "Usage on this account is limited and shared, so cost matters for this run. "
-        "Hard limits: at most %d agents in total and a token budget of %s. "
-        "Prefer one cheap pass over exhaustive fan-out, use low effort for mechanical agents, "
-        "and do not exceed either limit; if the task seems to need more, stop and say so."
+        "Hard limits: at most %d agents in total and an output-token budget of %s. "
+        "Prefer one cheap pass over exhaustive fan-out. Give read-only and mechanical agents "
+        "model: 'sonnet' and effort: 'low'; set model: 'opus' only for judgment, verification, and synthesis stages. "
+        "Scope each agent narrowly and name the files it needs so it finishes in few turns. "
+        "Check budget.remaining() before each stage and return partial results rather than start work "
+        "that will not fit. Do not exceed either limit; if the task seems to need more, stop and say so."
         % (settings["agentCap"], budget_directive(settings["budget"]))
     )
 

@@ -45,6 +45,8 @@ from helpers import (
 )
 
 DEFAULT_BACKEND = "kiro"
+# Claude Code model for subagents that name none; the `subagentModel` preference overrides it, "inherit" turns it off.
+SUBAGENT_MODEL_DEFAULT = "claude-sonnet-5-5"
 
 
 class Backend:
@@ -91,6 +93,17 @@ class Backend:
     # Plan usage comes from running /usage on a hidden session (plan_usage.py)
     # instead of a usage_command shell-out.
     usage_via_session = False
+    # A tab can run a named custom agent as its main thread; the definitions'
+    # `backend` value this backend accepts, or None when it has no such option.
+    tab_agent_backend = None
+    # Session config option that swaps the main-thread agent mid-session, and its
+    # value for the default agent; None when the agent has no such option.
+    agent_config_option = None
+    default_agent_value = "default"
+
+    def session_meta_for(self, agent=None):
+        """`_meta` for a session/new or session/load, naming the tab's main-thread agent when it has one."""
+        return self.session_meta
 
     def spawn_command(self):
         """Return {"argv": [...], "env": {...}} to launch the ACP agent over
@@ -282,6 +295,16 @@ class ClaudeCodeBackend(Backend):
         "workflowSizeGuideline": "small",
         "permissions": {"ask": ["Workflow"]},
     }}}}
+    tab_agent_backend = "claude-code"
+    agent_config_option = "agent"
+
+    def session_meta_for(self, agent=None):
+        """Session `_meta`, with `options.agent` set so the named agent runs the tab's main thread."""
+        if not agent:
+            return self.session_meta
+        options = dict(self.session_meta["claudeCode"]["options"], agent=agent)
+        return {"claudeCode": {"options": options}}
+
     auth_error_hint = (
         "Claude Code is not signed in. Run `claude` in a terminal and use /login "
         "(or `claude auth login`), then click Reconnect."
@@ -367,7 +390,9 @@ class ClaudeCodeBackend(Backend):
         return str(fallback) if fallback.exists() else None
 
     def spawn_command(self):
-        connectors = bool(read_prefs().get("claudeAiConnectors"))
+        """Launch the ACP adapter with node (npx as a fallback), with the session env Hyperagent needs."""
+        prefs = read_prefs()
+        connectors = bool(prefs.get("claudeAiConnectors"))
         env = {
             # Todo tools are off by default in SDK sessions; they drive the
             # ACP `plan` updates that populate the task panel.
@@ -375,6 +400,10 @@ class ClaudeCodeBackend(Backend):
             # Org claude.ai connectors load into every session unless disabled.
             "ENABLE_CLAUDEAI_MCP_SERVERS": "true" if connectors else "false",
         }
+        # Subagents and workflow agents that name no model run on this one; an explicit model still wins.
+        subagent_model = prefs.get("subagentModel") or SUBAGENT_MODEL_DEFAULT
+        if subagent_model != "inherit":
+            env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
         # Launch the locally installed adapter with node: npx re-resolves the
         # package on every launch, which has taken from 3s to over 100s.
         node = shutil.which("node")

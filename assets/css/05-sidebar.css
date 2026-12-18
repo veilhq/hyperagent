@@ -191,6 +191,14 @@
 .sidebar-tab-item:hover .sidebar-tab-item-close { opacity: 1; }
 .sidebar-tab-item-close:hover { filter: brightness(1.15); }
 
+/* Bot tab opened with approvals skipped: a check-check glyph after the title. */
+.sidebar-tab-item.approvals-skipped { grid-template-columns: auto 1fr auto; }
+.sidebar-tab-skip-mark {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warning);
+}
+
 /* Tab rename input */
 .sidebar-tab-rename-input {
   font-family: var(--font);

@@ -14,7 +14,7 @@
 
   // Choices offered for each ultracode limit.
   var LIMIT_PRESETS = {
-    budget: [50000, 100000, 150000, 300000, 500000],
+    budget: [50000, 100000, 150000, 300000, 500000, 1000000, 2000000],
     agentCap: [2, 3, 5, 10, 20],
     threshold: [50, 60, 70, 80, 90, 100]
   };
@@ -68,7 +68,7 @@
     list.appendChild(S.row("Arming", "One prompt disarms after it sends.",
       S.segmented([["once", "One prompt"], ["stay", "Stays armed"]], uc.mode,
         function (v) { setLimit({ mode: v }); }, "effort-ultracode-mode-")));
-    list.appendChild(S.row("Budget", "Token target sent with the prompt.",
+    list.appendChild(S.row("Budget", "Output-token target sent with the prompt.",
       presetControl("budget", uc.budget, formatTokens, "effort-ultracode-budget-")));
     list.appendChild(S.row("Agent cap", "Most agents a workflow may launch.",
       presetControl("agentCap", uc.agentCap, String, "effort-ultracode-cap-")));
@@ -90,7 +90,7 @@
   }
 
   function formatTokens(n) {
-    return Math.round(n / 1000) + "k";
+    return n >= 1000000 ? n / 1000000 + "M" : Math.round(n / 1000) + "k";
   }
 
   function setLimit(change) {

@@ -57,10 +57,16 @@ class UltracodeMixin:
             ultracode.note_activity(task, update.get("lastToolName"), usage.get("totalTokens"))
         logger.debug("%sasync task %s: state=%s tokens=%s", self._tab_ctx(), task_id[:8], task.get("state"),
                      (task.get("usage") or {}).get("totalTokens"))
-        if not task.get("outputFilePath") and task.get("taskType") in (None, "workflow"):
-            task["outputFilePath"] = ultracode.locate_output(task_id)
-        self._watch_async_task(task)
-        self._push_workflow_card(task)
+        live = None
+        if task.get("taskType") in (None, "workflow"):
+            if not task.get("outputFilePath"):
+                task["outputFilePath"] = ultracode.locate_output(task_id)
+            live = self._read_live(task)
+            output_tokens, _ = ultracode.live_spend(live)
+            if output_tokens is not None:
+                task["outTokens"] = output_tokens
+        self._watch_async_task(task, live)
+        self._push_workflow_card(task, live)
         if task.get("state") in ultracode.TERMINAL_STATES and task.get("taskType") in (None, "workflow"):
             if task.get("outputFilePath"):
                 self._log_async_task(task)
@@ -70,18 +76,23 @@ class UltracodeMixin:
                 task["logTimer"].daemon = True
                 task["logTimer"].start()
 
-    def _push_workflow_card(self, task):
-        """Send the page this workflow's current card state."""
-        if task.get("taskType") not in (None, "workflow"):
-            return
-        output = ultracode.read_output(task["outputFilePath"]) if task.get("outputFilePath") else None
+    def _read_live(self, task):
+        """This workflow's live transcript readout, locating its run directory on first use; None until it exists."""
         if not task.get("liveDir"):
             claimed = [t.get("liveDir") for t in self._async_tasks.values() if t is not task]
             task["liveDir"] = workflow_live.locate_run(self._session_id, task.get("name"),
                                                        claimed=claimed, since=task.get("startedAt"))
             if task["liveDir"]:
                 logger.info("%sworkflow %s live dir: %s", self._tab_ctx(), task["id"][:8], task["liveDir"].name)
-        live = workflow_live.read_run(task["liveDir"])
+        return workflow_live.read_run(task["liveDir"])
+
+    def _push_workflow_card(self, task, live=None):
+        """Send the page this workflow's current card state."""
+        if task.get("taskType") not in (None, "workflow"):
+            return
+        output = ultracode.read_output(task["outputFilePath"]) if task.get("outputFilePath") else None
+        if live is None:
+            live = self._read_live(task)
         self._push_js("__acpWorkflowTask", ultracode.card_state(task, output, live))
 
     def _log_async_task(self, task):
@@ -92,17 +103,23 @@ class UltracodeMixin:
         record = ultracode.run_record(task, self._plan_readings(), time.time())
         record["tab"] = getattr(self, "_tab_id", None)
         if ultracode.append_run_record(RUN_LOG, record):
-            logger.info("%sworkflow run logged: %s tokens=%s agents=%s", self._tab_ctx(), record["state"],
-                        record["tokens"], record["agents"])
+            logger.info("%sworkflow run logged: %s tokens=%s output=%s agents=%s", self._tab_ctx(), record["state"],
+                        record["tokens"], record["outTokens"], record["agents"])
 
-    def _watch_async_task(self, task):
-        """Stop a running workflow once its spend or agent count passes the limits it launched under."""
+    def _watch_async_task(self, task, live=None):
+        """Stop a running workflow once its spend or agent count passes the limits it launched under. Output
+        tokens and the agent count come from the live transcripts, falling back to the adapter's figures."""
         if task.get("stopRequested") or task.get("taskType") not in (None, "workflow"):
             return
-        if task.get("state") in ("completed", "stopped", "failed", "cancelled"):
+        if task.get("state") in ultracode.TERMINAL_STATES:
             return
-        count = ultracode.read_agent_count(task["outputFilePath"]) if task.get("outputFilePath") else None
-        reason = ultracode.breach_message(task["limits"], (task.get("usage") or {}).get("totalTokens"), count)
+        output_tokens, count = ultracode.live_spend(live)
+        if output_tokens is None:
+            output_tokens = task.get("outTokens")
+        if count is None and task.get("outputFilePath"):
+            count = ultracode.read_agent_count(task["outputFilePath"])
+        reason = ultracode.breach_message(task["limits"], count, output_tokens,
+                                          (task.get("usage") or {}).get("totalTokens"))
         if reason:
             self.stop_async_task(task["id"], reason)
 

@@ -1,6 +1,10 @@
 /* ===== Hyperagent: Markdown Renderer ===== */
 
 function renderMarkdown(text) {
+  // Draft blocks become cards first; each body renders through this function on its own.
+  var draftBlocks = typeof renderDraftBlocks === 'function' ? renderDraftBlocks(text) : { text: text, html: [] };
+  text = draftBlocks.text;
+
   // Escape HTML
   let html = text
     .replace(/&/g, '&amp;')
@@ -104,7 +108,7 @@ function renderMarkdown(text) {
 
   // Paragraphs: wrap every run of loose lines in <p>; block elements pass through.
   // Blocks are joined without newlines so pre-wrap does not render them as blank lines.
-  var blockStart = /^(<\/?(ul|ol|li|h[1-6]|hr|blockquote|div|table|pre)\b|\x00CODEBLOCK)/;
+  var blockStart = /^(<\/?(ul|ol|li|h[1-6]|hr|blockquote|div|table|pre)\b|\x00(CODEBLOCK|DRAFT))/;
   var blocks = [];
   var paragraphLines = [];
   function flushParagraph() {
@@ -142,6 +146,9 @@ function renderMarkdown(text) {
   for (var _i = 0; _i < codeBlocks.length; _i++) {
     html = html.replace('\x00CODEBLOCK' + _i + '\x00', codeBlocks[_i]);
   }
+  draftBlocks.html.forEach(function(markup, i) {
+    html = html.replace('\x00DRAFT' + i + '\x00', function() { return markup; });
+  });
 
   return html;
 }

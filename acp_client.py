@@ -64,6 +64,11 @@ DEFAULT_SKILL_MODEL_MAP = {
 
 
 class ACPClient(ModelEffortMixin, UltracodeMixin):
+    # Custom agent running this tab's main thread; None for the default agent.
+    _agent_name = None
+    # The agent session config option ({current, options}) or None when the session has none.
+    _agent_option = None
+
     def __init__(self):
         self._backend = get_backend()
         self._process = None
@@ -571,8 +576,10 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
     def _request(self, method, params=None, callback=None, timeout=None, on_timeout=None):
         rid = self._next_id()
         msg = {"jsonrpc": "2.0", "id": rid, "method": method}
-        if params and method in ("session/new", "session/load") and self._backend.session_meta:
-            params = dict(params, _meta=self._backend.session_meta)
+        if params and method in ("session/new", "session/load"):
+            meta = self._backend.session_meta_for(self._agent_name)
+            if meta:
+                params = dict(params, _meta=meta)
         if params:
             msg["params"] = params
         if callback:
@@ -944,6 +951,7 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         self._persist_turn_end(data)
         self._push_js("__acpTurnEnd", data)
         self._push_state()
+        self._apply_pending_agent_switch()
 
     def _persist_turn_end(self, data):
         """Save the turn-end line so it can be redrawn when the session reloads."""
@@ -1085,6 +1093,8 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         self._todo_tool_ids.clear()
         self._context_usage_pct = None
         self._suggested_models.clear()
+        self._auto_agent_skills = frozenset()
+        self._pending_agent_switch = None
         self._state = "ready"
         self._push_state()
         self._push_js("__acpSessionIdChanged", {"sessionId": None})
@@ -1474,6 +1484,7 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         self._push_js("__acpSkillActivation", meta)
         if name and name != "_unknown":
             self._maybe_suggest_model(name)
+            self._queue_skill_agent(name)
 
     def _maybe_suggest_model(self, skill_name):
         """Suggest a model switch when a loaded skill maps to a different tier.
@@ -1749,6 +1760,7 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         if apply_mode:
             self._apply_session_mode(session_result)
         self._capture_effort(session_result.get("configOptions"))
+        self._capture_agent(session_result.get("configOptions"))
         models = session_result.get("models")
         if not isinstance(models, dict):
             models = self._models_from_config_options(session_result.get("configOptions"))
@@ -1761,11 +1773,12 @@ class ACPClient(ModelEffortMixin, UltracodeMixin):
         self._push_models_event()
 
     def _capture_config_options(self, config_options):
-        """Refresh model and effort state from a configOptions list (set_config_option
+        """Refresh model, effort, and agent state from a configOptions list (set_config_option
         responses and config_option_update notifications)."""
         if not isinstance(config_options, list):
             return
         self._capture_effort(config_options)
+        self._capture_agent(config_options)
         models = self._models_from_config_options(config_options)
         if isinstance(models, dict):
             self._current_model_id = models.get("currentModelId") or self._current_model_id

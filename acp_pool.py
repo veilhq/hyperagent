@@ -37,8 +37,8 @@ class ACPClientPool:
         """Return ACPClient for a specific tab."""
         return self._clients.get(tab_id)
 
-    def create_tab(self, tab_id=None):
-        """Create a new tab with its own ACPClient. Returns tab_id."""
+    def create_tab(self, tab_id=None, agent=None):
+        """Create a new tab with its own ACPClient, run by `agent` when named. Returns tab_id."""
         with self._lock:
             if len(self._clients) >= self._max_tabs:
                 logger.warning("create_tab: max tabs reached (%d)", self._max_tabs)
@@ -49,11 +49,12 @@ class ACPClientPool:
                 tab_id = str(uuid.uuid4())[:8]
             client = ACPClient()
             client._tab_id = tab_id
+            client._agent_name = agent or None
             client.set_window(self._window)
             self._clients[tab_id] = client
             if self._active_tab is None:
                 self._active_tab = tab_id
-            logger.info("create_tab: tab=%s (total=%d)", tab_id[:6], len(self._clients))
+            logger.info("create_tab: tab=%s agent=%s (total=%d)", tab_id[:6], agent or "default", len(self._clients))
             return tab_id
 
     def close_tab(self, tab_id):
@@ -85,9 +86,10 @@ class ACPClientPool:
                     try:
                         client._push_models_event()
                         client._push_effort_event()
+                        client._push_agent_event()
                         client._push_mode_event()
                     except Exception as e:
-                        logger.debug("switch_tab: model/effort/mode push failed: %s", e)
+                        logger.debug("switch_tab: model/effort/agent/mode push failed: %s", e)
             return True
         logger.warning("switch_tab: unknown tab=%s", str(tab_id)[:6])
         return False
@@ -113,6 +115,10 @@ class ACPClientPool:
     def get_tab_states(self):
         """Return {tab_id: state} for all tabs."""
         return {tid: c.state for tid, c in self._clients.items()}
+
+    def get_tab_agents(self):
+        """Return {tab_id: agent name or None} for all tabs."""
+        return {tid: c._agent_name for tid, c in self._clients.items()}
 
     def _push_js(self, fn_name, data):
         """Push JS to window (pool-level messages)."""

@@ -5,6 +5,7 @@ var sidebarAgents = (function() {
   var host = document.getElementById('sidebar-view-agents');
   var subagents = {}; // tabId -> { toolCallId: {type, description, status, tools} }
   var definitions = null;
+  var expanded = {}; // definition path -> true while its card shows the full description
   var subTab = 'live';
   var SUBAGENT_TOOLS = { Agent: true, Task: true };
   var KEEP_FINISHED = 6;
@@ -29,7 +30,8 @@ var sidebarAgents = (function() {
     var input = update.rawInput || {};
     if (input.subagent_type) entry.type = input.subagent_type;
     if (input.description) entry.description = input.description;
-    if (update.status) entry.status = update.status;
+    // A subagent a finished turn settled stays done; a late update can only mark it failed.
+    if (update.status && (!entry.settled || update.status === 'failed')) entry.status = update.status;
     prune(list);
     return true;
   }
@@ -47,7 +49,10 @@ var sidebarAgents = (function() {
   function settle(tabId) {
     var list = subagents[tabId || tabKey(null)];
     if (!list) return;
-    Object.keys(list).forEach(function(id) { if (isRunning(list[id])) list[id].status = 'completed'; });
+    Object.keys(list).forEach(function(id) {
+      if (isRunning(list[id])) list[id].status = 'completed';
+      list[id].settled = true;
+    });
   }
 
   function tabState(tab) {
@@ -62,7 +67,8 @@ var sidebarAgents = (function() {
   var STATE_GLYPH = {
     running: ['loader', 'live', 'Running'], 'needs-you': ['alert', 'warning', 'Needs you'],
     failed: ['x', 'error', 'Failed'], done: ['check', 'success', 'Done'], idle: ['pause', '', 'Idle'],
-    blocked: ['ban', 'warning', 'Blocked']
+    blocked: ['ban', 'warning', 'Blocked'], unavailable: ['ban', 'warning', 'Unavailable'],
+    paused: ['pause', '', 'Paused'], ready: ['play', '', 'Ready to open']
   };
 
   function stateMark(state) {
@@ -81,6 +87,12 @@ var sidebarAgents = (function() {
     if (tabId === activeTabId && typeof sessionTokensIn !== 'undefined') return (sessionTokensIn || 0) + (sessionTokensOut || 0);
     var rs = tabs[tabId] && tabs[tabId].renderState;
     return rs ? (rs.sessionTokensIn || 0) + (rs.sessionTokensOut || 0) : 0;
+  }
+
+  function startButton(name) {
+    var label = 'Open a tab run by ' + esc(name);
+    return '<button type="button" class="sidebar-row-action" data-start-agent="' + esc(name) + '" aria-label="' + label +
+      '" data-tooltip="' + label + '">' + nav().icon('message', 'sidebar-icon-sm') + '</button>';
   }
 
   function stopButton(label, action) {
@@ -102,13 +114,18 @@ var sidebarAgents = (function() {
     }).map(function(id) { return workflowCards[id]; });
   }
 
-  // Rows for one open tab: its own agent, then subagents, then workflows.
+  // Rows for one open tab: its own agent, then its workers.
   function tabRows(tabId) {
     var tab = tabs[tabId];
     var state = tabState(tab);
     var tokens = tabTokens(tabId);
-    var html = row(state, 'Tab agent', chip('tab') + (tokens ? '<span class="sidebar-agent-grow"></span><span class="sidebar-agent-num">' +
-      tokensText(tokens) + '</span>' : ''), state === 'running' ? stopButton('Stop this turn', 'tab:' + tabId) : '');
+    return row(state, tab.agent || 'Default agent', chip('tab') + (tokens ? '<span class="sidebar-agent-grow"></span><span class="sidebar-agent-num">' +
+      tokensText(tokens) + '</span>' : ''), state === 'running' ? stopButton('Stop this turn', 'tab:' + tabId) : '') + workerRows(tabId);
+  }
+
+  // Rows for the subagents, then the workflows, an open tab launched.
+  function workerRows(tabId) {
+    var html = '';
     var list = subagents[tabId] || {};
     Object.keys(list).sort(function(a, b) { return list[a].order - list[b].order; }).forEach(function(id) {
       var s = list[id];
@@ -165,15 +182,48 @@ var sidebarAgents = (function() {
     if (!definitions.length) {
       return '<p class="sidebar-view-empty">No custom agents. Add one under .claude/agents or .kiro/agents in the workspace or your home folder.</p>';
     }
-    return '<div class="sidebar-agent-list">' + definitions.map(function(d) {
-      var meta = chip(esc(d.scope)) + chip(esc(d.backend === 'kiro' ? 'kiro' : 'claude')) + chip(esc(d.model)) +
-        '<span class="sidebar-agent-grow"></span><span class="sidebar-agent-num">' + nav().pad((d.tools || []).length) + ' tools</span>';
-      return '<div class="sidebar-agent-row" data-tooltip="' + esc(d.path) + '"><div class="sidebar-agent-line">' +
-        '<span class="sidebar-agent-state">' + nav().icon('user', 'sidebar-icon-sm') + '</span>' +
-        '<span class="sidebar-agent-title">' + esc(d.name) + '</span></div>' +
-        (d.description ? '<p class="sidebar-agent-desc">' + esc(d.description) + '</p>' : '') +
-        '<div class="sidebar-agent-meta">' + meta + '</div></div>';
-    }).join('') + '</div>';
+    return '<div class="sidebar-agent-list">' + definitions.map(definitionCard).join('') + '</div>';
+  }
+
+  // Splits a description into its lead sentence, the remaining detail, and its boundary sentences.
+  function describe(text) {
+    var sentences = String(text || '').trim().split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
+    var rest = sentences.slice(1);
+    var isGuard = function(s) { return /^(Never|Read-only)\b/.test(s); };
+    return { lead: sentences[0] || '', detail: rest.filter(function(s) { return !isGuard(s); }), guards: rest.filter(isGuard) };
+  }
+
+  // Tool access as a short readout plus the full sentence for its tooltip.
+  function toolAccess(d) {
+    var tools = d.tools || [], denied = d.disallowed || [];
+    if (tools.length) return { text: nav().pad(tools.length) + ' tools', full: tools.join(', ') };
+    if (denied.length) return { text: 'all -' + nav().pad(denied.length), full: 'All tools except ' + denied.join(', ') };
+    return { text: 'all tools', full: 'All tools' };
+  }
+
+  function definitionCard(d) {
+    var info = describe(d.description);
+    var key = d.path || d.name;
+    var open = !!expanded[key];
+    var foldable = info.detail.length || info.guards.length;
+    var access = toolAccess(d);
+    var tone = typeof window.agentToneFor === 'function' ? window.agentToneFor(d.name, d.color) : '';
+    var toggleLabel = open ? 'Show less' : 'Show more';
+    var meta = chip(esc(d.model)) + (d.skills || []).map(function(s) { return chip('◆ ' + esc(s), 'skill'); }).join('') +
+      '<span class="sidebar-agent-grow"></span><span class="sidebar-agent-num" data-tooltip="' + esc(access.full) + '">' + esc(access.text) + '</span>' +
+      (foldable ? '<button type="button" class="sidebar-row-action sidebar-agent-fold" data-fold="' + esc(key) + '" aria-expanded="' + open +
+        '" aria-label="' + toggleLabel + '" data-tooltip="' + toggleLabel + '">' + nav().icon('chevron', 'sidebar-icon-sm') + '</button>' : '');
+    var more = !foldable || !open ? '' : '<div class="sidebar-agent-more">' +
+      (info.detail.length ? '<p class="sidebar-agent-desc">' + esc(info.detail.join(' ')) + '</p>' : '') +
+      info.guards.map(function(g) {
+        return '<p class="sidebar-agent-guard">' + nav().icon('shield', 'sidebar-icon-sm') + '<span>' + esc(g) + '</span></p>';
+      }).join('') +
+      '<span class="sidebar-agent-source" data-tooltip="' + esc(d.path) + '">' + esc(d.scope) + ' / ' + esc(d.backend) + '</span></div>';
+    return '<div class="sidebar-agent-row sidebar-agent-def"' + (tone ? ' data-agent-tone="' + tone + '"' : '') + '>' +
+      '<div class="sidebar-agent-line"><span class="sidebar-agent-badge">' + nav().icon('user', 'sidebar-icon-sm') + '</span>' +
+      '<span class="sidebar-agent-title">' + esc(d.name) + '</span>' + (d.startable ? startButton(d.name) : '') + '</div>' +
+      (info.lead ? '<p class="sidebar-agent-lead">' + esc(info.lead) + '</p>' : '') + more +
+      '<div class="sidebar-agent-meta">' + meta + '</div></div>';
   }
 
   function render() {
@@ -182,7 +232,22 @@ var sidebarAgents = (function() {
     host.querySelectorAll('[data-sub]').forEach(function(btn) {
       btn.addEventListener('click', function() { subTab = btn.getAttribute('data-sub'); refresh(); });
     });
-    host.querySelectorAll('[data-stop]').forEach(function(btn) {
+    wireStops(host);
+    host.querySelectorAll('[data-start-agent]').forEach(function(btn) {
+      btn.addEventListener('click', function() { if (typeof createTab === 'function') createTab(btn.getAttribute('data-start-agent')); });
+    });
+    host.querySelectorAll('[data-fold]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var key = btn.getAttribute('data-fold');
+        expanded[key] = !expanded[key];
+        render();
+      });
+    });
+  }
+
+  // Wires the stop buttons inside a rendered host; shared with the Bots view.
+  function wireStops(root) {
+    root.querySelectorAll('[data-stop]').forEach(function(btn) {
       btn.addEventListener('click', function() { stop(btn.getAttribute('data-stop')); });
     });
   }
@@ -235,5 +300,9 @@ var sidebarAgents = (function() {
   };
 
   if (nav()) nav().register('agents', { refresh: refresh, count: runningCount });
-  return { track: track, settle: settle, runningCount: runningCount, refresh: refresh, redraw: redrawSoon };
+  return {
+    track: track, settle: settle, runningCount: runningCount, refresh: refresh, redraw: redrawSoon,
+    tabState: tabState, stateMark: stateMark, chip: chip, row: row, stopButton: stopButton, workerRows: workerRows, wireStops: wireStops,
+    describe: describe, toolAccess: toolAccess
+  };
 })();

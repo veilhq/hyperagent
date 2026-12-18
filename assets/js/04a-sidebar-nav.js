@@ -1,5 +1,5 @@
 /* ===== Hyperagent: Sidebar view rail ===== */
-// Icon rail that switches the sidebar panel between Sessions, Agents, Workflows and Artifacts.
+// Icon rail that switches the sidebar panel between Sessions, Agents, Bots, Workflows and Artifacts.
 
 window.SidebarNav = (function() {
   // Lucide glyph paths, drawn at stroke 2 with round caps and joins.
@@ -29,11 +29,16 @@ window.SidebarNav = (function() {
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    play: '<circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>',
+    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
     terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>'
   };
+  ICONS.bots = ICONS.bot;
 
-  var LABELS = { sessions: 'Sessions', agents: 'Agents', workflows: 'Workflows', artifacts: 'Artifacts' };
-  var ORDER = ['sessions', 'agents', 'workflows', 'artifacts'];
+  var LABELS ={ sessions: 'Sessions', agents: 'Agents', bots: 'Bots', workflows: 'Workflows', artifacts: 'Artifacts' };
+  var ORDER = ['sessions', 'agents', 'bots', 'workflows', 'artifacts'];
   var views = {};
   var current = 'sessions';
   var rail = document.getElementById('sidebar-rail');

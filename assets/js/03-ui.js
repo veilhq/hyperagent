@@ -247,25 +247,26 @@ document.addEventListener('click', function(e) {
   }
 });
 
-// Code block copy (delegated)
+// Code block and draft card copy (delegated); draft buttons swap glyphs via .copied instead of text
 document.addEventListener('click', function(e) {
-  if (!e.target.classList.contains('code-copy')) return;
+  var btn = e.target.closest && e.target.closest('.code-copy, .draft-card-copy');
+  if (!btn) return;
   e.stopPropagation();
-  var btn = e.target;
+  var isCode = btn.classList.contains('code-copy');
   var text = '';
   var encoded = btn.getAttribute('data-code') || '';
   if (encoded) {
     try { text = decodeURIComponent(escape(atob(encoded))); } catch (_e) { text = ''; }
   }
-  if (!text) {
+  if (!text && isCode) {
     // Fallback: read from the sibling <pre><code>
     var pre = btn.parentNode && btn.parentNode.querySelector('pre code');
     if (pre) text = pre.textContent;
   }
   function onSuccess() {
-    btn.textContent = 'Copied';
+    if (isCode) btn.textContent = 'Copied';
     btn.classList.add('copied');
-    setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1200);
+    setTimeout(function() { if (isCode) btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1200);
   }
   if (window.pywebview && pywebview.api && pywebview.api.copy_to_clipboard) {
     pywebview.api.copy_to_clipboard(text).then(function(ok) { if (ok) onSuccess(); });

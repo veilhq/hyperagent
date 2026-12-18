@@ -2,7 +2,7 @@
 /* A page over the chat area, opened from the gear in the input icon row: a
    folder-tab rail (Session, Agent, App) over card panels of label-and-control
    rows. The pickers keep their own modules and render into it through small
-   render hooks, using the row helpers on window.HaSettings. */
+   render hooks, using the shared row helpers (window.HvSettings, aliased HaSettings). */
 (function () {
   "use strict";
 
@@ -17,56 +17,8 @@
     return !!el && !el.hidden;
   }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  }
-
-  // A label-and-control row: name and description on the left, the control on the right.
-  function row(name, desc, control) {
-    var r = el("div", "settings-row");
-    var text = el("div", "settings-row-text");
-    text.appendChild(el("span", "settings-row-name", name));
-    text.appendChild(el("p", "settings-row-desc", desc || ""));
-    r.appendChild(text);
-    if (control) r.appendChild(control);
-    return r;
-  }
-
-  // A segmented control; options are [value, label] pairs, testPrefix + value tags each option.
-  function segmented(options, current, onPick, testPrefix) {
-    var track = el("div", "segmented");
-    var index = 0;
-    options.forEach(function (opt, i) {
-      var btn = el("button", "segmented-option", opt[1]);
-      btn.type = "button";
-      var on = opt[0] === current;
-      if (on) index = i;
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
-      if (testPrefix) btn.setAttribute("data-testid", testPrefix + opt[0]);
-      btn.addEventListener("click", function () { if (!on) onPick(opt[0]); });
-      track.appendChild(btn);
-    });
-    track.style.setProperty("--segment-count", String(options.length || 1));
-    track.style.setProperty("--segment-index", String(index));
-    return track;
-  }
-
-  // An on/off switch; onToggle receives the new state.
-  function switchControl(on, onToggle, testId) {
-    var btn = el("button", "switch");
-    btn.type = "button";
-    btn.setAttribute("role", "switch");
-    btn.setAttribute("aria-checked", on ? "true" : "false");
-    if (testId) btn.setAttribute("data-testid", testId);
-    btn.appendChild(el("span", "switch-goo"));
-    btn.addEventListener("click", function () { onToggle(!on); });
-    return btn;
-  }
-
-  window.HaSettings = { row: row, segmented: segmented, switchControl: switchControl };
+  // The row builders come from the shared HvSettings; HaSettings stays as the app's name for them.
+  window.HaSettings = window.HvSettings;
 
   // Shows one settings tab and its panels.
   function selectTab(name) {
@@ -80,6 +32,7 @@
     document.querySelectorAll("#settings-view .settings-tab-panel").forEach(function (panel) {
       panel.hidden = panel.id !== "settings-tab-" + name;
     });
+    if (name === "releases" && typeof window._releasesRender === "function") window._releasesRender();
   }
 
   // Escape closes the view before any other Escape handler runs.
@@ -91,7 +44,7 @@
 
   // Renders every picker into the view.
   function renderAll() {
-    ["_backendPickerRender", "_effortPickerRender", "_skillsPickerRender", "_defaultModelRender", "_changelogRefresh"].forEach(function (name) {
+    ["_backendPickerRender", "_effortPickerRender", "_agentPickerRender", "_skillsPickerRender", "_defaultModelRender", "_changelogRefresh"].forEach(function (name) {
       if (typeof window[name] === "function") window[name]();
     });
     var a = window.pywebview && window.pywebview.api;

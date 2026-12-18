@@ -10,7 +10,13 @@ function workflowIsActive(state) {
 
 function workflowTokens(n) {
   if (typeof n !== 'number') return '-';
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
   return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+}
+
+// The figure the budget is enforced on: output tokens from the live transcripts, else the adapter's token count.
+function workflowSpend(data) {
+  return typeof data.spend === 'number' ? { value: data.spend, unit: 'output' } : { value: data.tokens, unit: 'tokens' };
 }
 
 function workflowSeconds(ms) {
@@ -142,7 +148,8 @@ function workflowFacts(data) {
   var parts = [];
   if (running) parts.push(running + ' running');
   if (count || agents.length) parts.push(done + '/' + count + ' done' + (limits.agentCap ? ' (cap ' + limits.agentCap + ')' : ''));
-  parts.push(workflowTokens(data.tokens) + (limits.budget ? ' / ' + workflowTokens(limits.budget) + ' tokens' : ' tokens'));
+  var spent = workflowSpend(data);
+  parts.push(workflowTokens(spent.value) + (limits.budget ? ' / ' + workflowTokens(limits.budget) : '') + ' ' + spent.unit);
   parts.push(workflowSeconds(data.durationMs));
   parts.forEach(function(text) { facts.appendChild(workflowEl('span', 'status-chip status-chip-outlined-muted', text)); });
   return facts;

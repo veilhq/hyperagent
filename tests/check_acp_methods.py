@@ -30,11 +30,13 @@ EXPECTED = [
     "_capture_and_push_models", "_capture_config_options", "_capture_context_usage", "_capture_rate_limit",
     "_warn_unhandled_update", "_capture_agent_title", "_capture_modes", "_set_mode",
     "_push_mode_event", "_merge_prompt_usage", "_capture_effort", "_push_effort_event",
-    "_ultracode_limits", "set_ultracode_limits", "_capture_async_task", "_push_workflow_card",
+    "_ultracode_limits", "set_ultracode_limits", "_capture_async_task", "_read_live", "_push_workflow_card",
     "_log_async_task", "_watch_async_task", "stop_async_task", "_plan_readings",
     "_ultracode_guard", "_push_guard_notice", "set_ultracode", "_apply_preferred_effort",
     "_request_set_effort", "set_effort", "_models_from_config_options", "_apply_session_mode",
     "_push_models_event", "_apply_preferred_model", "_request_set_model", "set_model",
+    "_capture_agent", "_push_agent_event", "_request_set_agent", "set_agent",
+    "_queue_skill_agent", "_apply_pending_agent_switch",
 ]
 
 

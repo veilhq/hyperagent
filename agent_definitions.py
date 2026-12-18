@@ -48,7 +48,8 @@ def _claude_agents(folder, scope):
         found.append({
             "name": fields.get("name") or path.stem, "description": fields.get("description") or "",
             "model": fields.get("model") or "inherit", "tools": _tool_list(fields.get("tools")),
-            "backend": "claude-code", "scope": scope, "path": str(path),
+            "disallowed": _tool_list(fields.get("disallowedTools")), "skills": _tool_list(fields.get("skills")),
+            "color": fields.get("color") or "", "backend": "claude-code", "scope": scope, "path": str(path),
         })
     return found
 
@@ -66,7 +67,7 @@ def _kiro_agents(folder, scope):
         found.append({
             "name": data.get("name") or path.stem, "description": data.get("description") or "",
             "model": data.get("model") or "default", "tools": _tool_list(data.get("tools")),
-            "backend": "kiro", "scope": scope, "path": str(path),
+            "disallowed": [], "skills": [], "color": "", "backend": "kiro", "scope": scope, "path": str(path),
         })
     return found
 

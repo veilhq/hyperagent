@@ -106,6 +106,7 @@ function appendUser(text, images) {
     el.appendChild(body);
   }
   msgs.appendChild(el);
+  if (window.DraftCards) DraftCards.sync(msgs);
   scrollBottom();
 }
 
@@ -117,6 +118,7 @@ function ensureAgentMsg() {
     currentMsgEl = document.createElement('div');
     currentMsgEl.className = 'msg msg-agent';
     currentMsgEl.innerHTML = '<span class="msg-meta"><span class="msg-role">Agent</span><span class="msg-time">' + msgTime() + '</span></span>';
+    if (typeof labelAgentMsg === 'function') labelAgentMsg(currentMsgEl, activeAgentName());
     msgs.appendChild(currentMsgEl);
     currentMsgText = '';
   }
@@ -788,6 +790,7 @@ window.__acpSessionLoaded = function(data) {
           el.innerHTML = '<span class="msg-meta"><span class="msg-role">Agent</span>' + tSpan + '</span>' + renderMarkdown(m.text) + '<button class="msg-copy">Copy</button>';
         }
         msgs.appendChild(el);
+        if (window.DraftCards) DraftCards.wire(el);
         idx++;
       }
       if (idx < total) {
@@ -800,6 +803,7 @@ window.__acpSessionLoaded = function(data) {
       } else {
         msgs.classList.remove('no-animate');
         _loadingHistory = false;
+        if (window.DraftCards) DraftCards.sync(msgs);
         msgs.scrollTop = msgs.scrollHeight;
         // Re-enable send button now that history is done loading
         if (state === 'ready') {

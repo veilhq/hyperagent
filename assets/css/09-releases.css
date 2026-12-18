@@ -1,0 +1,97 @@
+/* === Hyperagent: Releases tab === */
+/* Version blocks compose .settings-panel; this file keeps the source control,
+   flags, category legend and the staggered reveal. */
+.rl-source { display: flex; align-items: center; gap: var(--space-2); }
+
+.rl-list { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.rl-version {
+  opacity: 0;
+  transform: translateY(var(--space-1));
+  animation: rl-rise var(--motion-slow) var(--ease) forwards;
+  animation-delay: calc(var(--motion-stagger) * var(--rl-index, 0));
+}
+@keyframes rl-rise {
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rl-version { animation: none !important; opacity: 1; transform: none; }
+}
+html.a11y-reduce-motion .rl-version { animation: none !important; opacity: 1; transform: none; }
+.rl-version.is-latest { border-color: var(--selected-border); }
+.rl-version.is-new { border-color: var(--live); }
+
+.rl-version-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+.rl-version-num {
+  font-family: var(--font-body);
+  font-size: calc(var(--fs-prose-lg) * var(--font-body-scale));
+  font-weight: var(--fw-semibold);
+  color: var(--text-bright);
+  font-variant-numeric: tabular-nums;
+}
+.rl-version.is-latest .rl-version-num { color: var(--selected); }
+.rl-version-date,
+.rl-group-count {
+  font-size: var(--fs-mono);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.rl-flag { letter-spacing: var(--track-caps); }
+.rl-flag-installed { color: var(--success); border-color: var(--success-border); }
+.rl-flag-new { color: var(--live); border-color: var(--live); }
+
+/* Category legend: --tone carries the per-category color; Changed stays neutral. */
+.rl-summary-chip[data-type="Added"],      .rl-group[data-type="Added"]      { --tone: var(--success); }
+.rl-summary-chip[data-type="Changed"],    .rl-group[data-type="Changed"]    { --tone: var(--text-muted); }
+.rl-summary-chip[data-type="Fixed"],      .rl-group[data-type="Fixed"]      { --tone: var(--info); }
+.rl-summary-chip[data-type="Security"],   .rl-group[data-type="Security"]   { --tone: var(--error); }
+.rl-summary-chip[data-type="Deprecated"], .rl-group[data-type="Deprecated"] { --tone: var(--warning); }
+
+.rl-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+.rl-summary-chip {
+  color: var(--tone);
+  background: transparent;
+  border: var(--border-hair) solid var(--tone);
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-1);
+  border-top: var(--border-hair) solid var(--border);
+}
+.rl-type-badge { color: var(--tone); border-color: var(--tone); }
+
+.rl-entry {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+  font-size: var(--fs-mono);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+  transition: color var(--motion-fast) var(--ease);
+}
+.rl-entry:hover { color: var(--text); }
+.rl-entry-tag { color: var(--text-dim); }
+
+.rl-empty {
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--text-dim);
+  font-size: var(--fs-mono);
+}

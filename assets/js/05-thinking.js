@@ -1,6 +1,6 @@
-/* ===== Hyperagent: Thinking Indicator (WebGL2 CRT Scan) ===== */
+/* ===== Hyperagent: Thinking Indicator (WebGL2 Ridged Dither) ===== */
 
-// --- CRT scan thinking indicator (WebGL2) ---
+// --- Ridged-noise dither thinking indicator (WebGL2) ---
 var thinkingBar = document.getElementById('thinking-bar');
 var thinkingGL = null;
 var thinkingProg = null;
@@ -26,7 +26,7 @@ function setThinkingTargetColor(hex) {
 }
 
 function resetThinkingColor() {
-  var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#00ff41';
+  var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e0e0e0';
   setThinkingTargetColor(accent);
 }
 
@@ -43,7 +43,7 @@ function setThinkingColorForTool(name) {
            n.indexOf('delete') > -1 || n.indexOf('add_tag') > -1 || n.indexOf('migrate') > -1) {
     setThinkingTargetColor(root.getPropertyValue('--warm').trim() || '#ffb000');
   } else {
-    setThinkingTargetColor(root.getPropertyValue('--accent').trim() || '#00ff41');
+    setThinkingTargetColor(root.getPropertyValue('--accent').trim() || '#e0e0e0');
   }
 }
 
@@ -73,22 +73,59 @@ var THINKING_FRAG = [
   '    return float(m[p.x + p.y * 8]) / 64.0;',
   '}',
   '',
+  'vec3 gHash(vec3 p) {',
+  '    p = vec3(dot(p, vec3(127.1, 311.7, 74.7)),',
+  '             dot(p, vec3(269.5, 183.3, 246.1)),',
+  '             dot(p, vec3(113.5, 271.9, 124.6)));',
+  '    return fract(sin(p) * 43758.5453) * 2.0 - 1.0;',
+  '}',
+  'float gNoise(vec3 x) {',
+  '    vec3 i = floor(x);',
+  '    vec3 f = fract(x);',
+  '    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);',
+  '    float n000 = dot(gHash(i),                  f);',
+  '    float n100 = dot(gHash(i + vec3(1,0,0)),    f - vec3(1,0,0));',
+  '    float n010 = dot(gHash(i + vec3(0,1,0)),    f - vec3(0,1,0));',
+  '    float n110 = dot(gHash(i + vec3(1,1,0)),    f - vec3(1,1,0));',
+  '    float n001 = dot(gHash(i + vec3(0,0,1)),    f - vec3(0,0,1));',
+  '    float n101 = dot(gHash(i + vec3(1,0,1)),    f - vec3(1,0,1));',
+  '    float n011 = dot(gHash(i + vec3(0,1,1)),    f - vec3(0,1,1));',
+  '    float n111 = dot(gHash(i + vec3(1,1,1)),    f - vec3(1,1,1));',
+  '    return mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),',
+  '               mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);',
+  '}',
+  '// Musgrave ridged multifractal: each octave weighted by the one below,',
+  '// so detail clusters along the main ridgelines.',
+  'float ridgedMF(vec3 p) {',
+  '    float sum = 0.0;',
+  '    float norm = 0.0;',
+  '    float amp = 1.0;',
+  '    float weight = 1.0;',
+  '    for (int i = 0; i < 4; i++) {',
+  '        float n = 1.0 - abs(gNoise(p) * 1.4);',
+  '        n = n * n * weight;',
+  '        weight = clamp(n * 2.0, 0.0, 1.0);',
+  '        sum += n * amp;',
+  '        norm += amp;',
+  '        amp *= 0.5;',
+  '        p = p * 2.03 + vec3(17.1, 9.2, 3.7);',
+  '    }',
+  '    return sum / norm;',
+  '}',
+  '',
   'void main() {',
   '    float t = u_time;',
   '    float cell = 2.0;',
   '    vec2 cellUv = floor(gl_FragCoord.xy / cell) * cell;',
-  '    float cx = u_resolution.x * 0.5 + sin(t * 0.4) * u_resolution.x * 0.3;',
-  '    float cy = u_resolution.y * 0.5 + cos(t * 0.3) * u_resolution.y * 0.3;',
-  '    float dx = (cellUv.x - cx) / u_resolution.x;',
-  '    float dy = (cellUv.y - cy) / u_resolution.y;',
-  '    float dist = sqrt(dx*dx + dy*dy);',
-  '    float g1 = 0.5 + 0.5 * sin(dist * 6.0 - t * 0.8);',
-  '    float g2 = 0.5 + 0.5 * sin((cellUv.x + cellUv.y) * 0.0032 + t * 0.5);',
-  '    float g3 = 0.5 + 0.5 * cos((cellUv.y - cellUv.x) * 0.0041 - t * 0.3);',
-  '    float val = g1 * 0.5 + g2 * 0.25 + g3 * 0.25;',
+  '    // Ridged veins stretched along the bar, drifting and evolving in place.',
+  '    // The y offset keeps the strip off a lattice plane, where noise flattens.',
+  '    vec2 p = cellUv / vec2(260.0, 22.0) + vec2(-t * 0.05, 0.5);',
+  '    float ridge = ridgedMF(vec3(p, t * 0.08));',
+  '    float vein = clamp((ridge - 0.46) / 0.42, 0.0, 1.0);',
+  '    float val = 0.86 * pow(vein, 1.8);',
   '    val = val * val;',
   '    float threshold = bayer8(gl_FragCoord.xy / cell);',
-  '    if (val < threshold) { fragColor = vec4(u_bg, 1.0); return; }',
+  '    if (val <= threshold) { fragColor = vec4(u_bg, 1.0); return; }',
   '    fragColor = vec4(u_color * 0.78, 1.0);',
   '}'
 ].join('\n');
@@ -161,7 +198,7 @@ function showThinking() {
   if (!thinkingBar) return;
   thinkingBar.classList.add('active');
   if (!thinkColorSeeded) {
-    var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#00ff41';
+    var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e0e0e0';
     var rgb = hexToRgbArr(accent);
     thinkColorR = rgb[0]; thinkColorG = rgb[1]; thinkColorB = rgb[2];
     thinkTargetR = rgb[0]; thinkTargetG = rgb[1]; thinkTargetB = rgb[2];

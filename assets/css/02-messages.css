@@ -111,13 +111,23 @@
 
 /* ---- Agent messages ---- */
 .msg-agent {
+  --speaker-tone-dim: var(--accent-dim);
   align-self: flex-start;
   border-color: var(--border-strong);
   color: var(--text-bright);
   position: relative;
 }
+/* A custom agent takes the hue its definition declares (or one derived from its name): messages and agent cards. */
+[data-agent-tone="red"]    { --agent-tone: var(--comp); }
+[data-agent-tone="orange"] { --agent-tone: var(--warm); }
+[data-agent-tone="yellow"] { --agent-tone: var(--tool-change); }
+[data-agent-tone="green"]  { --agent-tone: var(--success); }
+[data-agent-tone="cyan"]   { --agent-tone: var(--cool); }
+[data-agent-tone="blue"]   { --agent-tone: var(--tool-ext); }
+[data-agent-tone="purple"],
+[data-agent-tone="pink"]   { --agent-tone: var(--tool-exec); }
+.msg-agent[data-agent-tone] { --speaker-tone-dim: var(--agent-tone); }
 .msg-agent::before {
-  --speaker-tone-dim: var(--accent-dim);
   content: '';
   position: absolute;
   top: 0;
@@ -126,7 +136,7 @@
   height: 6px;
   background: var(--speaker-tone-dim);
 }
-.msg-agent .msg-role { --speaker-tone-dim: var(--accent-dim); color: var(--speaker-tone-dim); }
+.msg-agent .msg-role { color: var(--speaker-tone-dim); }
 
 /* Message copy button */
 .msg-copy {

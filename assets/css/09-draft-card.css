@@ -1,0 +1,130 @@
+/* ---- Artifact draft cards: inline in an agent message, collapsed by default ----
+   Same flat family as the answers record: hairline border, no rail, state as glyph plus text. */
+.draft-card {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) 0;
+  background: var(--bg-card);
+  border: var(--border-hair) solid var(--border);
+  border-radius: var(--radius);
+  white-space: normal;
+}
+.draft-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+}
+.draft-card-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-mono);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.draft-card-toggle:hover { color: var(--interactive); }
+.draft-card-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.draft-card-num { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.draft-card-kind,
+.draft-card-meta { flex-shrink: 0; }
+.draft-card-title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-ui);
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.draft-card-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--live);
+}
+.draft-card-glyph {
+  --glyph-tile-tone: var(--live);
+  --glyph-tile-mark: var(--glyph-mark-hatch-2);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: glyph-tile-cycle;
+}
+.draft-icon { width: var(--icon-sm); height: var(--icon-sm); flex-shrink: 0; pointer-events: none; }
+.draft-card-chevron {
+  color: var(--text-dim);
+  transform: rotate(180deg);
+  transition: transform var(--motion-base) var(--ease);
+}
+.draft-card.collapsed .draft-card-chevron { transform: none; }
+.draft-card-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.draft-card-copy:hover { color: var(--interactive); }
+.draft-card-copy:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.draft-card-copy .draft-copy-done { display: none; }
+.draft-card-copy.copied { color: var(--success); }
+.draft-card-copy.copied .draft-copy-idle { display: none; }
+.draft-card-copy.copied .draft-copy-done { display: block; }
+.draft-card-body {
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--border-hair) solid var(--border);
+}
+.draft-card.collapsed .draft-card-body { display: none; }
+
+/* ---- Draft group: two or more drafts in one message, or one draft with its actions ---- */
+.draft-group {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) 0;
+  white-space: normal;
+}
+.draft-group-header,
+.draft-group-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-mono);
+  color: var(--text-muted);
+}
+.draft-group-count { text-transform: uppercase; letter-spacing: var(--track-label); }
+.draft-group-pending { color: var(--live); }
+.draft-group-grow { flex: 1; }
+.draft-group-tool {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.draft-group-tool:hover { color: var(--interactive); }
+.draft-group-tool:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.draft-group-note { color: var(--text-muted); }
+.draft-group-actions { justify-content: flex-end; padding-top: var(--space-1); }
+.draft-group-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: auto;
+  color: var(--text-muted);
+}
+.draft-group-choice[data-tone="sent"] { color: var(--success); }
+.draft-group-choice[data-tone="denied"] { color: var(--error); }

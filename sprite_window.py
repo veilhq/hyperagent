@@ -1,4 +1,4 @@
-"""Status sprite: a small always-on-top tile that shows Hyperagent's state as line-work or glyph tiles.
+"""Status sprite: a small always-on-top tile that shows Hyperagent's state as line-work, glyph tiles, or glyph chase.
 
 The window is frameless and on top; the page drags it through begin_drag and
 drag_to. Its shown/hidden choice, style, and position live under "statusSprite"
@@ -20,7 +20,7 @@ from helpers import logger, read_prefs, update_prefs
 SPRITE_TITLE = "Hyperagent Status"
 SPRITE_SIZE = 176
 PREFS_KEY = "statusSprite"
-SPRITE_STYLES = ("lines", "tiles")
+SPRITE_STYLES = ("lines", "tiles", "chase")
 RATE_WINDOW_S = 60
 LIVE_S = 20
 ALARM_S = 30
@@ -71,7 +71,8 @@ def _own_window(title):
 
 
 def reduce_status(states, error_times, turn_times, now, waiting=(), success_times=()):
-    """Fold every tab into one status: busy if any tab works, an error if any tab errored, asleep if none is ready.
+    """Fold every tab into one status: busy if any tab works, an error if any tab errored, asleep if none is ready,
+    and starting while none is ready but one is still starting up.
 
     waiting is one flag per tab (an open question, plan approval, or login); success_times are clean turn finishes.
     """
@@ -82,9 +83,11 @@ def reduce_status(states, error_times, turn_times, now, waiting=(), success_time
     recent = [at for at in turn_times if now - at <= RATE_WINDOW_S]
     live = bool(recent) and now - max(recent) <= LIVE_S
     finishes = [at for at in success_times if at and now - at <= SUCCESS_S]
+    closed = not any(state in ("ready", "prompting") for state in states)
     return {
         "busy": "prompting" in states,
-        "closed": not any(state in ("ready", "prompting") for state in states),
+        "closed": closed,
+        "starting": closed and "starting" in states,
         "error_age": round(error_age, 1) if error_age is not None else None,
         "rate": len(recent) if live else 0,
         "waiting": any(flag and state not in ("stopped", "crashed") for flag, state in zip(waiting, states)),
@@ -155,7 +158,7 @@ class SpriteApi:
         return self._accent_source()
 
     def get_style(self):
-        """The saved drawing style: "lines" or "tiles"."""
+        """The saved drawing style: "lines", "tiles", or "chase"."""
         return {"style": normalize_style(_sprite_prefs().get("style"))}
 
     def set_style(self, style):

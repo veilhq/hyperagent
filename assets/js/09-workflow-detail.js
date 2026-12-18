@@ -475,8 +475,9 @@ function renderWorkflowDetail(data) {
   var count = typeof data.agentCount === 'number' ? data.agentCount : (agents.length || (data.activity || []).length);
   var running = active ? Math.max(count - done, 0) : 0;
   var meters = workflowEl('div', 'workflow-detail-meters');
-  meters.appendChild(workflowMeter('Tokens', data.tokens, limits.budget,
-    [workflowTokens(data.tokens), limits.budget ? ' / ' + workflowTokens(limits.budget) : '']));
+  var spent = workflowSpend(data);
+  meters.appendChild(workflowMeter(spent.unit === 'output' ? 'Output' : 'Tokens', spent.value, limits.budget,
+    [workflowTokens(spent.value), limits.budget ? ' / ' + workflowTokens(limits.budget) : '']));
   meters.appendChild(workflowMeter('Agents', done, limits.agentCap || count,
     [workflowPad(done) + '/' + workflowPad(count), ' done' + (running ? ', ' + workflowPad(running) + ' running' : '') +
       (limits.agentCap ? ', cap ' + workflowPad(limits.agentCap) : '')], running, limits.agentCap || count));

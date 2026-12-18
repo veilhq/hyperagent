@@ -22,6 +22,7 @@ class Stub:
     _capture_async_task = acp_client.ACPClient._capture_async_task
     _plan_readings = acp_client.ACPClient._plan_readings
     _push_workflow_card = acp_client.ACPClient._push_workflow_card
+    _read_live = acp_client.ACPClient._read_live
     _log_async_task = acp_client.ACPClient._log_async_task
     _watch_async_task = acp_client.ACPClient._watch_async_task
     stop_async_task = acp_client.ACPClient.stop_async_task
@@ -142,12 +143,23 @@ def main():
     c._rate_limit = None
     c.set_ultracode_limits(mode="once")
     text = ultracode.build_preamble({"mode": "once", "budget": 80000, "agentCap": 3})
-    assert "at most 3 agents" in text and "+80k" in text
+    assert "at most 3 agents" in text and "+80k" in text and "model: 'sonnet'" in text and "budget.remaining()" in text
+    assert c.set_ultracode_limits(budget=2000000) and c._ultracode_budget == 2000000
+    assert ultracode.budget_directive(2000000) == "+2000k"
 
     # Claude sessions carry the workflow settings; other backends carry nothing.
     meta = backends.ClaudeCodeBackend.session_meta["claudeCode"]["options"]["settings"]
     assert meta["permissions"]["ask"] == ["Workflow"] and meta["workflowSizeGuideline"] == "small"
     assert backends.KiroBackend.session_meta is None
+
+    # Subagents default to Sonnet unless the preference names another model or "inherit".
+    real_read_prefs = backends.read_prefs
+    for prefs, expected in (({}, "claude-sonnet-5-5"), ({"subagentModel": "claude-haiku-5-5"}, "claude-haiku-5-5"),
+                            ({"subagentModel": "inherit"}, None)):
+        backends.read_prefs = lambda prefs=prefs: prefs
+        env = backends.ClaudeCodeBackend().spawn_command()["env"]
+        assert env.get("CLAUDE_CODE_SUBAGENT_MODEL") == expected, (prefs, env)
+    backends.read_prefs = real_read_prefs
     air = backends.ClaudeCodeBackend.client_capabilities_extra["_meta"]["jetbrains"]["air"]
     assert "asyncTasks" in air["capabilities"]
 
@@ -161,9 +173,14 @@ def main():
 
     # Watchdog: limits are fixed at launch; spend or agent count past them sends one stop request.
     lim = {"budget": 100000, "agentCap": 3}
-    assert ultracode.breach_message(lim, 99999, 3) is None and ultracode.breach_message(lim, None, None) is None
-    assert ultracode.breach_message(lim, 100000, 1) == "token spend 100k reached the 100k budget"
-    assert ultracode.breach_message(lim, 5, 4) == "4 agents passed the cap of 3"
+    assert ultracode.breach_message(lim, 3, context_tokens=99999) is None and ultracode.breach_message(lim, None) is None
+    assert ultracode.breach_message(lim, 1, context_tokens=100000) == "agent context 100k reached the 100k budget"
+    assert ultracode.breach_message(lim, 4, context_tokens=5) == "4 agents passed the cap of 3"
+    # Output spend, when read, replaces the context figure and gets the stop margin past the budget.
+    assert ultracode.breach_message(lim, 2, output_tokens=124999, context_tokens=9e9) is None
+    assert ultracode.breach_message(lim, 2, output_tokens=125000) == "output spend 125k passed the 100k budget"
+    assert ultracode.live_spend(None) == (None, None) and ultracode.live_spend({"agents": []}) == (None, None)
+    assert ultracode.live_spend({"agents": [{"outTokens": 40}, {"outTokens": None}, {}]}) == (40, 3)
     import json, os, tempfile
     out = os.path.join(tempfile.mkdtemp(), "t.output")
     assert ultracode.read_agent_count(out) is None
@@ -186,6 +203,28 @@ def main():
     assert c.sent_raw[-1][1]["asyncTaskId"] == "w2" and "7 agents" in c._async_tasks["w2"]["stopRequested"]
     c._capture_async_task({"asyncTaskId": "w3", "taskType": "workflow", "state": "completed", "usage": {"totalTokens": 9e9}})
     assert len(c.sent_raw) == 2
+    # With live transcripts, a large context sum alone no longer stops the run; output past the margin does.
+    c.set_ultracode_limits(budget=100000)
+    agents = [{"outTokens": 60000, "state": "running"}, {"outTokens": 30000, "state": "done"}]
+    c._read_live = lambda task: {"agents": agents, "phases": []}
+    c._capture_async_task({"asyncTaskId": "w4", "taskType": "workflow", "usage": {"totalTokens": 400000}})
+    assert len(c.sent_raw) == 2 and c._async_tasks["w4"]["outTokens"] == 90000
+    agents[0]["outTokens"] = 100000
+    c._capture_async_task({"asyncTaskId": "w4", "usage": {"totalTokens": 410000}})
+    assert c.sent_raw[-1][1]["asyncTaskId"] == "w4" and "output spend 130k" in c._async_tasks["w4"]["stopRequested"]
+    # A failed transcript read after a good one keeps the last output figure, not the context fallback.
+    agents[:] = [{"outTokens": 50000}]
+    c._capture_async_task({"asyncTaskId": "w6", "taskType": "workflow", "usage": {"totalTokens": 60000}})
+    c._read_live = lambda task: None
+    sent_before = len(c.sent_raw)
+    c._capture_async_task({"asyncTaskId": "w6", "usage": {"totalTokens": 900000}})
+    assert len(c.sent_raw) == sent_before and not c._async_tasks["w6"].get("stopRequested")
+    c._read_live = lambda task: {"agents": agents, "phases": []}
+    # The live agent count enforces the cap while the run is going.
+    agents[:] = [{"outTokens": 1}] * 4
+    c._capture_async_task({"asyncTaskId": "w5", "taskType": "workflow"})
+    assert c.sent_raw[-1][1]["asyncTaskId"] == "w5" and "4 agents" in c._async_tasks["w5"]["stopRequested"]
+    del c._read_live
     c.set_ultracode_limits(budget=150000, agent_cap=5)
     del c._request
 
@@ -225,6 +264,10 @@ def main():
                                  "limits": {"budget": 1, "agentCap": 2}}, full)
     assert card["phases"] == ["Read"] and card["agents"][0] == {"label": "a.txt", "phase": "Read", "state": "done", "tokens": 9, "durationMs": 5}
     assert card["agentCount"] == 1 and '"a": 1' in card["result"] and card["state"] == "completed" and not card["stopping"]
+    assert card["spend"] is None
+    live_card = ultracode.card_state({"id": "k", "state": "running"}, None,
+                                     {"agents": [{"label": "x", "outTokens": 12}], "phases": []})
+    assert live_card["spend"] == 12
     bare = ultracode.card_state({"id": "k", "lastToolName": "a.txt"}, None)
     assert bare["state"] == "running" and bare["agents"] == [] and bare["result"] is None and bare["lastTool"] == "a.txt"
     live = {"id": "q"}
@@ -302,6 +345,86 @@ def main():
     k2 = Req(backends.KiroBackend())
     k2._request("session/new", {"cwd": "x", "mcpServers": []})
     assert "_meta" not in k2.out[0]["params"]
+
+    # A tab with a custom agent names it in the session options and keeps the workflow settings.
+    r2 = Req(backends.ClaudeCodeBackend())
+    r2._agent_name = "reviewer"
+    r2._request("session/load", {"sessionId": "s", "cwd": "x", "mcpServers": []})
+    opts = r2.out[0]["params"]["_meta"]["claudeCode"]["options"]
+    assert opts["agent"] == "reviewer" and opts["settings"]["permissions"]["ask"] == ["Workflow"]
+    assert "agent" not in backends.ClaudeCodeBackend.session_meta["claudeCode"]["options"]
+    k3 = Req(backends.KiroBackend())
+    k3._agent_name = "reviewer"
+    k3._request("session/new", {"cwd": "x", "mcpServers": []})
+    assert "_meta" not in k3.out[0]["params"]
+
+    # Agent swap: the agent config option tracks the tab's agent and a set request names it.
+    class Swap(Req):
+        _tab_ctx = lambda self: ""  # noqa: E731
+
+        def __init__(self, backend):
+            super().__init__(backend)
+            self._session_id = "s"
+            self.events = []
+
+        def _push_js(self, event, data):
+            self.events.append((event, data))
+
+    option = {"id": "agent", "type": "select", "currentValue": "default", "options": [
+        {"value": "default", "name": "Default", "description": "Standard Claude Code agent"},
+        {"value": "reviewer", "name": "reviewer", "description": "Reviews"}]}
+    s = Swap(backends.ClaudeCodeBackend())
+    s._agent_name = "stale"
+    s._capture_agent([option])
+    assert s._agent_name is None and s.events[-1][0] == "__acpAgent" and s.events[-1][1]["agent"] is None
+    assert [o["value"] for o in s.events[-1][1]["options"]] == ["default", "reviewer"]
+    assert s.set_agent("reviewer")
+    req = s.out[-1]
+    assert req["method"] == "session/set_config_option" and req["params"]["configId"] == "agent"
+    assert req["params"]["value"] == "reviewer"
+    s._capture_agent([dict(option, currentValue="reviewer")])
+    assert s._agent_name == "reviewer" and s.events[-1][1]["current"] == "reviewer"
+    s._capture_agent([])
+    assert s._agent_option is None and s.events[-1][1]["options"] == [] and s._agent_name == "reviewer"
+    ks = Swap(backends.KiroBackend())
+    assert not ks.set_agent("reviewer") and not ks.out
+    ks._capture_agent([option])
+    assert not ks.events
+
+    # Skill map: a mapped skill queues a switch that runs once, at turn end, with an undo event.
+    class Auto(Swap):
+        prefs = {}
+
+        def _load_prefs(self):
+            return self.prefs
+
+    au = Auto(backends.ClaudeCodeBackend())
+    au._capture_agent([option])
+    au._queue_skill_agent("code-changes")
+    assert au._pending_agent_switch is None
+    au._queue_skill_agent("pr-review")
+    assert au._pending_agent_switch == ("reviewer", "pr-review") and len(au.out) == 0
+    au._apply_pending_agent_switch()
+    req = au.out[-1]
+    assert req["params"]["configId"] == "agent" and req["params"]["value"] == "reviewer"
+    au._pending[req["id"]]({})
+    assert au._agent_name == "reviewer"
+    assert au.events[-1] == ("__acpAgentSwitched", {"agent": "reviewer", "previous": "default", "skill": "pr-review"})
+    au.set_agent("default")
+    au._pending[au.out[-1]["id"]]({})
+    au._queue_skill_agent("pr-review")
+    assert au._pending_agent_switch is None and au._agent_name is None
+    au2 = Auto(backends.ClaudeCodeBackend())
+    au2.prefs = {"skillAgentMap": {"code-changes": "reviewer", "pr-review": "missing"}}
+    au2._capture_agent([option])
+    au2._queue_skill_agent("pr-review")
+    assert au2._pending_agent_switch is None
+    au2._queue_skill_agent("code-changes")
+    assert au2._pending_agent_switch == ("reviewer", "code-changes")
+    au2._apply_pending_agent_switch()
+    au2._pending[au2.out[-1]["id"]]({"error": {"message": "nope"}})
+    assert au2._agent_name is None and au2.events[-1][0] == "__acpAgent"
+    assert not any(e[0] == "__acpAgentSwitched" for e in au2.events)
     print("ok")
 
 

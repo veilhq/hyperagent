@@ -1,9 +1,9 @@
 /* =========================================================================
-   Settings view - a page in the chat area (right of the sidebar). A centered
-   title, a sticky folder-tab rail (Session, Agent, App), and card panels of
-   label-and-control rows built from the switch, segmented and select primitives.
+   Settings view - the shared HyperKit settings page placed in the chat area,
+   plus the app-only pieces: update readout, hidden picker chips, the gear cue.
    ========================================================================= */
 
+/* Positions the shared .settings-page over the chat area, right of the sidebar. */
 .settings-view {
   position: absolute;
   top: 0;
@@ -11,9 +11,6 @@
   bottom: 0;
   left: 0;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  padding-bottom: var(--space-6);
   background: var(--bg);
   overflow-y: auto;
   isolation: isolate;
@@ -21,40 +18,6 @@
 }
 .settings-view[hidden] { display: none; }
 .main-layout:has(.sidebar.open) > .settings-view { left: var(--sidebar-w); }
-
-/* ---- Head: display title and description, back arrow in the corner ---- */
-.settings-view-head {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  padding: calc(var(--space-6) * 2) var(--space-5) var(--space-3);
-  text-align: center;
-}
-.settings-view-title {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: var(--fs-display);
-  font-weight: var(--fw-extrabold);
-  letter-spacing: var(--track-display);
-  line-height: var(--lh-tight);
-  color: var(--text-bright);
-}
-.settings-view-hint {
-  margin: 0;
-  max-width: 40rem;
-  text-wrap: balance;
-  font-family: var(--font-body);
-  font-size: var(--fs-prose-ui);
-  line-height: var(--lh-prose);
-  color: var(--text-muted);
-}
-.settings-view-head .settings-close {
-  position: absolute;
-  top: var(--space-5);
-  left: var(--space-5);
-}
 
 /* ---- Update readout: glyph and versions in live ink, Review jumps to App > CLI ---- */
 .settings-update {
@@ -82,102 +45,6 @@
 }
 .settings-tab-update[hidden] { display: none; }
 
-/* ---- Tab rail: sticks to the top of the page while the panels scroll ---- */
-.settings-tabs {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-topbar);
-  justify-content: center;
-  padding: var(--space-2) var(--space-4) 0;
-  background: var(--bg);
-}
-.settings-tab {
-  padding: var(--space-2) var(--space-6);
-  font-family: var(--font);
-  font-size: var(--fs-mono);
-  letter-spacing: var(--track-label);
-  cursor: pointer;
-}
-.settings-tab-panel { padding: 0 var(--space-5); }
-.settings-tab-panel[hidden] { display: none; }
-
-/* ---- Panels and rows ---- */
-.settings-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-  max-width: 48rem;
-  box-sizing: border-box;
-  margin: var(--space-4) auto 0;
-  padding: var(--space-4);
-  background: var(--bg-card);
-  border: var(--border-hair) solid var(--border);
-  border-radius: var(--radius);
-}
-.settings-panel-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-bottom: var(--space-2);
-}
-.settings-subhead {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: var(--fs-prose-lg);
-  font-weight: var(--fw-semibold);
-  color: var(--text-bright);
-}
-.settings-list { display: flex; flex-direction: column; }
-.settings-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-top: var(--border-hair) solid var(--border);
-}
-.settings-row[hidden] { display: none; }
-.settings-row-stack { grid-template-columns: 1fr; }
-.settings-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.settings-row-name {
-  font-family: var(--font-body);
-  font-size: var(--fs-prose-ui);
-  color: var(--text-bright);
-}
-.settings-row-desc {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: var(--fs-prose-sm);
-  line-height: var(--lh-ui);
-  color: var(--text-muted);
-}
-.settings-row-desc:empty { display: none; }
-.settings-row-value {
-  font-family: var(--font);
-  font-size: var(--fs-mono);
-  color: var(--text-bright);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.settings-select { width: auto; min-width: 14rem; }
-.settings-row .segmented { font-family: var(--font); }
-.settings-row .segmented-option { cursor: pointer; white-space: nowrap; }
-
-/* A read-only list entry (loaded skills): name over description, no control. */
-.settings-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
-  border-top: var(--border-hair) solid var(--border);
-}
-
 /* The pickers' chip triggers stay in the markup for their modules but never show here. */
 .settings-panel .model-picker { display: block; }
 .settings-panel .model-picker[hidden] { display: none; }
@@ -193,12 +60,20 @@
 @media (prefers-reduced-motion: reduce) { .settings-view { transition: none; } }
 html.a11y-reduce-motion .settings-view { transition: none; }
 
-/* ---- Gear in the input icon row: pressed while the view is open, live when a CLI update waits ---- */
+/* ---- Gear in the input icon row: pressed while the view is open; a corner glyph tile when notes or an update wait ---- */
 .settings-btn[aria-pressed="true"] {
   color: var(--selected);
   border-color: var(--selected);
 }
-.settings-btn.has-new {
-  color: var(--live);
-  border-color: var(--live);
+.settings-btn-cue {
+  --glyph-tile-tone: var(--live);
+  --glyph-tile-mark: var(--glyph-mark-hatch-1);
+  --glyph-tile-ink: 1;
+  --glyph-tile-cycle: none;
+  position: absolute;
+  top: calc(var(--icon-sm) / -2);
+  right: calc(var(--icon-sm) / -2);
+  display: none;
 }
+.settings-btn.has-new .settings-btn-cue { display: block; }
+.a11y-hide-indicators .settings-btn-cue { display: none !important; }

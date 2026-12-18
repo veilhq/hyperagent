@@ -31,10 +31,12 @@ function drainStream() {
   if (currentMsgEl) {
     currentMsgEl._rawText = currentMsgText;
     var meta = currentMsgEl.querySelector('.msg-meta');
+    var draftState = window.DraftCards ? DraftCards.capture(currentMsgEl) : null;
     currentMsgEl.innerHTML = '';
     if (meta) currentMsgEl.appendChild(meta);
     var rendered = renderMarkdown(currentMsgText);
     currentMsgEl.insertAdjacentHTML('beforeend', rendered + '<button class="msg-copy">Copy</button>');
+    if (window.DraftCards) DraftCards.wire(currentMsgEl, draftState);
     // Fade-in: wrap trailing chars in .stream-word
     fadeTrailingText(currentMsgEl, pulled.length);
     scrollBottom();
@@ -86,9 +88,11 @@ function flushStream() {
   if (currentMsgEl) {
     currentMsgEl._rawText = currentMsgText;
     var meta = currentMsgEl.querySelector('.msg-meta');
+    var draftState = window.DraftCards ? DraftCards.capture(currentMsgEl) : null;
     currentMsgEl.innerHTML = '';
     if (meta) currentMsgEl.appendChild(meta);
     currentMsgEl.insertAdjacentHTML('beforeend', renderMarkdown(currentMsgText) + '<button class="msg-copy">Copy</button>');
+    if (window.DraftCards) DraftCards.wire(currentMsgEl, draftState);
     currentMsgEl.querySelectorAll('.stream-word').forEach(function(sw) {
       while (sw.firstChild) sw.parentNode.insertBefore(sw.firstChild, sw);
       sw.remove();

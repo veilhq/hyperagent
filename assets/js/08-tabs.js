@@ -151,6 +151,9 @@ function _syncTaskPanelToActiveTab() {
 
 // Execute a function with a specific tab's render context active,
 // then restore the previous context. Used for background tab rendering.
+// Tab whose transcript is being drawn while a background tab renders; null otherwise.
+var renderTabId = null;
+
 function _withTabContext(tabId, fn) {
   var prevTab = activeTabId;
   var prevMsgs = msgs;
@@ -162,7 +165,9 @@ function _withTabContext(tabId, fn) {
   msgs = tabs[tabId].msgsEl;
   state = tabs[tabId].state || 'ready';
   // Execute
-  fn();
+  var prevRenderTab = renderTabId;
+  renderTabId = tabId;
+  try { fn(); } finally { renderTabId = prevRenderTab; }
   // Save target tab's state back
   _saveRenderState(tabId);
   // Restore previous active tab's state
@@ -227,24 +232,26 @@ window._setTabNeedsInput = _setTabNeedsInput;
 
 // --- Tab management ---
 
-function createTab() {
+// Opens a tab run by the default agent, or by the named custom agent.
+function createTab(agent) {
   if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.create_tab) return;
+  agent = typeof agent === 'string' && agent ? agent : null;
 
-  // Reuse rule: only one live welcome allowed at a time. If any existing tab
-  // is still promptless (welcome node present, no messages sent), switch to
-  // it instead of spawning another empty tab.
+  // Reuse rule: only one live welcome per agent at a time. If a tab run by the
+  // same agent is still promptless, switch to it instead of spawning another.
   var tabIds = Object.keys(tabs);
   for (var i = 0; i < tabIds.length; i++) {
     var t = tabs[tabIds[i]];
-    if (t && t.msgsEl && t.msgsEl.querySelector('.welcome')) {
+    if (t && (t.agent || null) === agent && t.msgsEl && t.msgsEl.querySelector('.welcome')) {
       switchTab(tabIds[i]);
       return;
     }
   }
 
-  pywebview.api.create_tab().then(function(tabId) {
-    if (!tabId) return; // limit reached, error pushed from backend
-    _addTabToUI(tabId, 'New Chat');
+  pywebview.api.create_tab(agent).then(function(tabId) {
+    if (!tabId) return; // limit reached or agent unavailable, error pushed from backend
+    _addTabToUI(tabId, agent || 'New Chat');
+    tabs[tabId].agent = agent;
     switchTab(tabId);
   });
 }

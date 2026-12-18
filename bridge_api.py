@@ -40,11 +40,12 @@ from helpers import (
     read_prefs,
 )
 from backends import get_backend
-from palette import build_palette_oklch, GRADIENT_MAPS  # noqa: E402 - shared palette math + preset data from hyperkit
+from palette import build_palette_oklch, default_palette, resolve_theme_choice, GRADIENT_MAPS  # noqa: E402 - shared palette math + preset data from hyperkit
 from acp_pool import ACPClientPool
 from compaction_watch import compact_summary_heads, read_earlier_history, transcript_path
 from sprite_window import sprite_enabled
 import agent_definitions
+import bots
 import plan_usage
 import session_recap
 import shared_sessions
@@ -117,9 +118,13 @@ class HyperagentAPI:
         if client:
             threading.Thread(target=client.new_session, daemon=True).start()
 
-    def create_tab(self):
-        """Create a new tab, spawn its process, connect it."""
-        tab_id = self._pool.create_tab()
+    def create_tab(self, agent=None):
+        """Create a new tab, spawn its process, connect it; `agent` names a custom agent to run it."""
+        if agent and not self._startable_agent(agent):
+            logger.warning("create_tab: agent %r is not a startable definition", agent)
+            self._acp._push_js("__acpError", {"error": "Agent '%s' cannot run a tab on this backend" % agent})
+            return None
+        tab_id = self._pool.create_tab(agent=agent)
         if not tab_id:
             return None
         def _start():
@@ -145,8 +150,9 @@ class HyperagentAPI:
     def get_tabs(self):
         """Return list of tabs with their states."""
         states = self._pool.get_tab_states()
+        agents = self._pool.get_tab_agents()
         return {
-            "tabs": [{"id": tid, "state": st} for tid, st in states.items()],
+            "tabs": [{"id": tid, "state": st, "agent": agents.get(tid)} for tid, st in states.items()],
             "active": self._pool._active_tab
         }
 
@@ -511,6 +517,20 @@ class HyperagentAPI:
         limits = client._ultracode_limits() if client else {}
         return dict(effort, ultracode=dict(limits, supported=supported, on=bool(client and client._ultracode)))
 
+    def set_agent(self, value, tab_id=None):
+        """Swap the main-thread agent for a tab's session ("default" for the standard agent); applies from the next turn."""
+        client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
+        if not client:
+            return False
+        logger.info("set_agent: %s (tab=%s)", value, str(tab_id or self._pool._active_tab)[:6])
+        return client.set_agent(value)
+
+    def get_agent(self, tab_id=None):
+        """Return {current, options, agent} for a tab; empty options when the session offers no agent choice."""
+        client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
+        option = (client._agent_option if client else None) or {"current": None, "options": []}
+        return dict(option, agent=client._agent_name if client else None)
+
     def set_ultracode_limits(self, mode=None, budget=None, agent_cap=None, threshold=None, tab_id=None):
         """Set a tab's ultracode mode ("once"/"stay"), token budget, agent cap, or plan-usage guard percent and save them as defaults; False when unsupported."""
         client = self._pool.get_client(tab_id) if tab_id else self._pool.active_client
@@ -686,6 +706,38 @@ class HyperagentAPI:
         """Return one merged changelog block for releases newer than the
         installed version, or None when up to date or unsupported."""
         return self._backend.pending_changelog()
+
+    _ARCHIVE_SOURCES = ("claude-code", "kiro")
+
+    def get_changelog_archive(self, source=None, refresh=False):
+        """Every known release for one agent, newest-first, for the Releases tab.
+
+        Returns {ok, source, versions, installed, latest}; installed and latest are
+        set only for the active backend. Claude Code notes come from the upstream
+        changelog (refresh forces a refetch); kiro notes from the persistent archive.
+        """
+        from helpers import capture_changelog_cache, get_claude_changelog_blocks, load_changelog_cache
+        source = source or self._backend.name
+        if source not in self._ARCHIVE_SOURCES:
+            return {"ok": False, "error": "Unknown source: %s" % source}
+        try:
+            if source == "claude-code":
+                versions = get_claude_changelog_blocks(force=bool(refresh))
+            else:
+                if refresh or not load_changelog_cache():
+                    capture_changelog_cache()
+                versions = load_changelog_cache()
+            active = source == self._backend.name
+            return {
+                "ok": True,
+                "source": source,
+                "versions": versions,
+                "installed": self._backend.version() if active else None,
+                "latest": self._backend.latest_version() if active else None,
+            }
+        except Exception as e:
+            logger.warning("get_changelog_archive(%s) failed: %s", source, e)
+            return {"ok": False, "error": str(e)}
 
     def get_release_state(self):
         """Return the update-flow state ({active, runtime, candidate,
@@ -867,9 +919,11 @@ class HyperagentAPI:
         prefs_file = HYPERVISOR_DIR / "preferences.json"
         try:
             data = json.loads(prefs_file.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        try:
             light_mode = data.get("hypervisor-light-mode", "0") == "1"
-            theme_mode = data.get("hypervisor-theme-mode", "custom")
-            gradient_map = data.get("hypervisor-gradient-map", "")
+            theme_mode, gradient_map = resolve_theme_choice(data)
 
             if theme_mode == "preset" and gradient_map:
                 preset = GRADIENT_MAPS.get(gradient_map)
@@ -882,15 +936,16 @@ class HyperagentAPI:
                         "cool": preset["cool"],
                         "comp": preset["comp"],
                         "semantics": preset.get("semantics"),
+                        "ramp": preset.get("ramp"),
                         "mode": "preset",
                         "gradientMap": gradient_map,
                         "lightMode": light_mode,
                     }
 
-            accent = data.get("hypervisor-accent", "#00ff41")
+            accent = data.get("hypervisor-accent") or default_palette()["accent"]
             mode = data.get("hypervisor-palette-mode", "split")
         except Exception:
-            accent, mode, light_mode = "#00ff41", "split", False
+            accent, mode, light_mode = default_palette()["accent"], "split", False
         palette = build_palette_oklch(accent, mode)
         palette["mode"] = "custom"
         palette["lightMode"] = light_mode
@@ -1184,8 +1239,42 @@ class HyperagentAPI:
     def list_agent_definitions(self):
         """Custom agent definitions from the workspace and user folders, both backends."""
         found = agent_definitions.list_definitions(PORTAL_ROOT)
+        for d in found:
+            d["startable"] = d["backend"] == self._backend.tab_agent_backend
         logger.info("list_agent_definitions: %d found", len(found))
         return found
+
+    def list_bots(self):
+        """Goal docs that name a custom agent, active first, each with an `unavailable` reason."""
+        found = bots.list_bots(HYPERSPACE_ROOT / "goals", agent_definitions.list_definitions(PORTAL_ROOT),
+                               self._backend.tab_agent_backend)
+        logger.info("list_bots: %d found", len(found))
+        return found
+
+    def open_bot(self, goal_slug, skip_approval=False):
+        """What the frontend needs to open a bot's tab: {agent, title, prompt, skipApproval}, or {error}.
+
+        skip_approval adds the pre-approved drafts line to the first prompt."""
+        if not bots.valid_slug(goal_slug):
+            logger.warning("open_bot: bad goal slug %r", goal_slug)
+            return {"error": "Unknown goal"}
+        bot = next((b for b in self.list_bots() if b["slug"] == goal_slug), None)
+        error = "No bot goal named %s" % goal_slug if bot is None else bot["unavailable"]
+        if error:
+            logger.warning("open_bot: %s", error)
+            if self._acp:
+                self._acp._push_js("__acpError", {"error": error})
+            return {"error": error}
+        skip = skip_approval is True
+        logger.info("open_bot: goal=%s agent=%s skip_approval=%s", goal_slug, bot["agent"], skip)
+        return {"agent": bot["agent"], "title": bot["title"], "skipApproval": skip,
+                "prompt": bots.first_prompt(bot, PORTAL_ROOT, skip_approval=skip)}
+
+    def _startable_agent(self, name):
+        """True when a definition the active backend can run as a tab's main agent has this name."""
+        wanted = self._backend.tab_agent_backend
+        return bool(wanted) and any(d["name"] == name and d["backend"] == wanted
+                                    for d in agent_definitions.list_definitions(PORTAL_ROOT))
 
     def _dialog(self, kind, **kwargs):
         import webview

@@ -57,8 +57,26 @@
   color: var(--text-bright);
   white-space: nowrap;
 }
-.sidebar-panel-name { flex: 1; }
+/* View title is a prose title; the count and refresh stay instrument mono. */
+.sidebar-panel-name {
+  flex: 1;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-2xl);
+  font-weight: var(--fw-semibold);
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: var(--lh-tight);
+  padding-top: var(--space-6);
+}
 .sidebar-panel-count { font-variant-numeric: tabular-nums; color: var(--text-dim); }
+/* Count and refresh hold the top row, centered on a title-height line. */
+.sidebar-panel-head > .sidebar-panel-count,
+.sidebar-panel-head > .session-refresh-btn {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  height: var(--fs-prose-2xl);
+}
 .sidebar-view {
   flex: 1;
   min-height: 0;
@@ -109,6 +127,7 @@
   color: var(--text-muted);
 }
 #sidebar-view-agents .session-group-head,
+#sidebar-view-bots .session-group-head,
 #sidebar-view-artifacts .session-group-head { padding-left: var(--space-3); padding-right: var(--space-3); }
 .session-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-group-count { font-variant-numeric: tabular-nums; color: var(--text-dim); }
@@ -238,6 +257,74 @@
 .sidebar-agent-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
 .sidebar-agent-chip { display: inline-flex; align-items: center; gap: var(--space-1); }
 .sidebar-agent-chip[data-tone="warning"] { color: var(--warning); }
+.sidebar-agent-chip[data-tone="skill"] { color: var(--text); text-transform: none; letter-spacing: var(--track-body); }
+
+/* Agent definition card: a solid badge in the agent's hue, a one-sentence lead, the rest folded. */
+.sidebar-agent-def .sidebar-agent-title {
+  font-size: var(--fs-prose-ui);
+  font-weight: var(--fw-semibold);
+  color: var(--text-bright);
+}
+.sidebar-agent-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  background: var(--agent-tone, var(--text-muted));
+  color: var(--bg);
+}
+.sidebar-agent-lead {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-sm);
+  line-height: var(--lh-body);
+  color: var(--text);
+}
+.sidebar-agent-more { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) 0; }
+.sidebar-agent-guard {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-prose-sm);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+.sidebar-agent-guard .sidebar-icon { flex-shrink: 0; margin-top: var(--border-hair); }
+.sidebar-agent-source { font-size: var(--fs-mono); letter-spacing: var(--track-body); color: var(--text-dim); }
+/* Bot card: wrapping goal title over its agent, a labeled next step, a milestone cell bar, a state footer. */
+.sidebar-bot-row .sidebar-agent-line { align-items: flex-start; }
+.sidebar-bot-head { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.sidebar-bot-row .sidebar-agent-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.sidebar-bot-agent { font-size: var(--fs-mono); letter-spacing: var(--track-body); color: var(--agent-tone, var(--text-muted)); }
+.sidebar-bot-next { display: flex; flex-direction: column; gap: var(--space-1); }
+.sidebar-bot-label { font-size: var(--fs-mono); text-transform: uppercase; letter-spacing: var(--track-label); color: var(--text-dim); }
+.sidebar-bot-next .sidebar-agent-lead {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sidebar-bot-progress { display: flex; align-items: center; gap: var(--space-2); }
+.sidebar-bot-progress .viz-cell-bar { height: var(--space-2); }
+.sidebar-bot-progress .viz-cell-filled { background: var(--magnitude); }
+.sidebar-bot-state { font-size: var(--fs-mono); text-transform: uppercase; letter-spacing: var(--track-label); color: var(--text-muted); }
+.sidebar-bot-state[data-state="running"] { color: var(--live); }
+.sidebar-bot-state[data-state="needs-you"],
+.sidebar-bot-state[data-state="blocked"],
+.sidebar-bot-state[data-state="unavailable"] { color: var(--warning); }
+.sidebar-bot-state[data-state="failed"] { color: var(--error); }
+.sidebar-bot-state[data-state="done"] { color: var(--success); }
+.sidebar-bot-standing { display: inline-flex; color: var(--text-dim); }
+.sidebar-bot-row .sidebar-agent-num { display: inline-flex; align-items: center; gap: var(--space-1); }
+.sidebar-agent-fold .sidebar-icon { transform: rotate(90deg); transition: transform var(--motion-fast) var(--ease); }
+.sidebar-agent-fold[aria-expanded="true"] .sidebar-icon { transform: rotate(-90deg); }
 .sidebar-agent-grow { flex: 1; }
 .sidebar-agent-num { font-size: var(--fs-mono); font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: nowrap; }
 .sidebar-agent-tab { text-transform: none; letter-spacing: var(--track-body); }

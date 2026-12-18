@@ -57,6 +57,7 @@
           <div id="session-list" class="session-list"></div>
         </div>
         <div class="sidebar-view" id="sidebar-view-agents" data-view="agents" role="tabpanel" hidden></div>
+        <div class="sidebar-view" id="sidebar-view-bots" data-view="bots" role="tabpanel" hidden></div>
         <div class="sidebar-view" id="sidebar-view-workflows" data-view="workflows" role="tabpanel" hidden>
           <div id="sidebar-workflows" class="sidebar-workflows"></div>
           <p class="sidebar-view-empty sidebar-workflows-empty">No workflows in this tab. A workflow the agent launches shows here while it runs.</p>
@@ -65,17 +66,17 @@
       </div>
     </aside>
     <div id="messages"></div>
-    <section class="settings-view" id="settings-view" data-testid="settings-view" aria-labelledby="settings-title" hidden>
-      <header class="settings-view-head">
-        <h1 class="settings-view-title" id="settings-title">Settings</h1>
-        <p class="settings-view-hint">How this tab runs, which agent the app starts, and the window around it. The model chip sits in the prompt field.</p>
+    <section class="settings-page settings-view" id="settings-view" data-testid="settings-view" aria-labelledby="settings-title" hidden>
+      <header class="settings-page-head">
+        <h1 class="settings-page-title" id="settings-title">Settings</h1>
+        <p class="settings-page-hint">How this tab runs, which agent the app starts, and the window around it. The model chip sits in the prompt field.</p>
         <div class="settings-update" id="settings-update" role="status" hidden data-testid="settings-update">
           <!-- Lucide circle-arrow-up -->
           <svg class="settings-update-glyph" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
           <span class="settings-update-text" id="settings-update-text">Update available</span>
           <button class="action-button action-button-ghost" type="button" onclick="reviewCliUpdate()" data-testid="settings-update-review">Review</button>
         </div>
-        <button class="input-icon-btn settings-close" type="button" onclick="closeSettingsView()" data-tooltip="Back to chat (Esc)" aria-label="Back to chat (Esc)" data-testid="settings-close">
+        <button class="input-icon-btn settings-close settings-page-back" type="button" onclick="closeSettingsView()" data-tooltip="Back to chat (Esc)" aria-label="Back to chat (Esc)" data-testid="settings-close">
           <!-- Lucide arrow-left -->
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
         </button>
@@ -84,6 +85,7 @@
         <button class="nav-tab nav-tab-folder settings-tab" id="settings-tabbtn-session" type="button" data-tab="session" aria-controls="settings-tab-session">Session</button>
         <button class="nav-tab nav-tab-folder settings-tab" id="settings-tabbtn-agent" type="button" data-tab="agent" aria-controls="settings-tab-agent">Agent</button>
         <button class="nav-tab nav-tab-folder settings-tab" id="settings-tabbtn-app" type="button" data-tab="app" aria-controls="settings-tab-app">App<svg class="settings-tab-update" id="settings-tab-update" role="img" aria-label="Update available" hidden xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg></button>
+        <button class="nav-tab nav-tab-folder settings-tab" id="settings-tabbtn-releases" type="button" data-tab="releases" aria-controls="settings-tab-releases" data-testid="settings-tab-releases">Releases</button>
       </nav>
       <div class="settings-tab-panel" id="settings-tab-session" role="tabpanel" aria-labelledby="settings-tabbtn-session">
         <section class="settings-panel" id="settings-section-effort" aria-labelledby="settings-effort-title">
@@ -99,6 +101,13 @@
               <div class="settings-list" id="effort-picker-list"></div>
             </div>
           </div>
+        </section>
+        <section class="settings-panel" id="settings-section-agent" aria-labelledby="settings-agent-title" hidden>
+          <header class="settings-panel-head">
+            <h2 class="settings-subhead" id="settings-agent-title">Agent</h2>
+            <p class="settings-row-desc">Applies to this tab from its next reply; the conversation carries over.</p>
+          </header>
+          <div class="settings-list" id="agent-picker-list"></div>
         </section>
         <section class="settings-panel" id="settings-section-mode" aria-labelledby="settings-mode-title">
           <header class="settings-panel-head">
@@ -199,6 +208,16 @@
           </div>
         </section>
       </div>
+      <div class="settings-tab-panel" id="settings-tab-releases" role="tabpanel" aria-labelledby="settings-tabbtn-releases" hidden>
+        <section class="settings-panel" aria-labelledby="rl-title">
+          <header class="settings-panel-head">
+            <h2 class="settings-subhead" id="rl-title">Release notes</h2>
+            <p class="settings-row-desc" id="rl-meta" data-testid="releases-meta"></p>
+          </header>
+          <div class="settings-list" id="rl-controls"></div>
+        </section>
+        <div class="rl-list" id="rl-list" data-testid="releases-list"></div>
+      </div>
     </section>
   </div>
   <canvas id="thinking-bar" class="thinking-bar"></canvas>
@@ -225,8 +244,9 @@
     <button class="input-icon-btn settings-btn" id="settings-btn" type="button" onclick="toggleSettingsView()" data-tooltip="Settings (Ctrl+,)" aria-label="Settings (Ctrl+,)" aria-controls="settings-view" aria-pressed="false" data-testid="settings-button">
       <!-- Lucide settings -->
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span class="glyph-tile settings-btn-cue" aria-hidden="true"></span>
     </button>
-    <input type="file" id="attach-file-input" class="attach-file-input" accept="image/*" multiple aria-hidden="true" tabindex="-1">
+<input type="file" id="attach-file-input" class="attach-file-input" accept="image/*" multiple aria-hidden="true" tabindex="-1">
     <div class="input-wrap">
       <textarea id="input" class="form-input" rows="1" placeholder="Message Hyperagent..."></textarea>
       <div class="model-picker input-model-picker" id="model-picker">
